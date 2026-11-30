@@ -1,0 +1,27 @@
+name: Project archives
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify project archives
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Keep existing ZIP versions
+        run: |
+          if ! git diff --exit-code --name-status --no-renames --diff-filter=DMT HEAD^1 HEAD -- ':(glob,icase)VILGIL_godot_4.7.2/*.zip'; then
+            echo '::error::已有版本的 ZIP 不能覆盖、改名或删除。请为新版本使用新的文件名。'
+            exit 1
+          fi
+      - name: Compare archives with their source directories
+        run: python3 .github/scripts/verify_project_archives.py
