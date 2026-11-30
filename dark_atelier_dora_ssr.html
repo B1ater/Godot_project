@@ -1,0 +1,2342 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Dark Atelier — 恶魔轮盘工业暗室八屏终端 (Dora SSR 实时预览)</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #0d0b10; color: #e8e2d5;
+    font-family: "Inter", "SF Mono", "Menlo", "PingFang SC", "Microsoft YaHei", monospace;
+  }
+  #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: default; }
+
+  /* 恶魔轮盘（Buckshot Roulette）PSX 工业废土低多边形抖动质感 + 阴暗地堡 CRT UI */
+  .vignette {
+    position: fixed; inset: 0; pointer-events: none; z-index: 5;
+    background:
+      repeating-linear-gradient(
+        to bottom,
+        rgba(0, 0, 0, 0.0) 0px,
+        rgba(0, 0, 0, 0.0) 2px,
+        rgba(0, 0, 0, 0.16) 3px
+      ),
+      radial-gradient(ellipse at center, rgba(12, 13, 10, 0) 40%, rgba(3, 4, 3, 0.86) 100%);
+  }
+  #noise-overlay {
+    position: fixed; inset: 0; width: 100%; height: 100%;
+    pointer-events: none; z-index: 6;
+    opacity: 0.17;
+    mix-blend-mode: overlay;
+    background-repeat: repeat;
+    background-size: 192px 192px;
+    image-rendering: pixelated;
+  }
+  .sketch-box {
+    background: rgba(10, 12, 10, 0.92);
+    border: 1.5px solid #4c5944;
+    box-shadow: inset 0 0 0 1px rgba(154, 179, 134, 0.12), 0 8px 26px rgba(0, 0, 0, 0.88);
+    border-radius: 0px;
+  }
+  .sketch-btn {
+    background: rgba(19, 22, 18, 0.95);
+    color: #cfd6c5;
+    border: 1px solid #59634e;
+    box-shadow: inset 0 0 0 1px rgba(212, 154, 69, 0.08);
+    padding: 7px 14px;
+    font-size: 13px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+    border-radius: 0px;
+    white-space: nowrap;
+  }
+  .sketch-btn:hover {
+    background: rgba(34, 39, 30, 0.98);
+    border-color: #d49a45;
+    color: #f2e5c6;
+  }
+  .sketch-btn:active { background: rgba(25, 29, 22, 0.98); }
+  .sketch-btn.primary {
+    background: rgba(33, 25, 16, 0.96);
+    border: 1.5px solid #c98f3a;
+    color: #e6ba73;
+    font-size: 15px;
+    font-weight: 700;
+    padding: 11px 22px;
+    letter-spacing: 1px;
+  }
+  .sketch-btn.primary:hover {
+    background: rgba(54, 38, 22, 0.98);
+    border-color: #f0be6e;
+    color: #fff2d6;
+  }
+  .sketch-btn.active-chip {
+    background: rgba(45, 68, 78, 0.95);
+    box-shadow: inset 0 0 0 1.5px #75dcf0, 2px 3px 0 rgba(8, 6, 7, 0.9);
+  }
+
+  /* 1. 主菜单叠加层 */
+  #menu-overlay {
+    position: fixed; left: 32px; top: 50%; transform: translateY(-50%);
+    width: min(350px, calc(100vw - 48px));
+    padding: 24px 22px;
+    z-index: 20;
+    transition: opacity 0.45s ease, transform 0.45s ease;
+  }
+  #menu-overlay.hidden-ui { opacity: 0; pointer-events: none; transform: translateY(-50%) translateX(-28px); }
+  .menu-tag {
+    display: inline-block; font-size: 11px; letter-spacing: 1.2px;
+    color: #72c97e; border: 1px solid rgba(114,201,126,0.42);
+    padding: 2px 7px; margin-bottom: 10px; background: rgba(12, 22, 14, 0.85);
+  }
+  .menu-title {
+    font-size: 28px; font-weight: 800; letter-spacing: 1.5px;
+    color: #ebe4d6; text-shadow: 2px 3px 0 #0a0808; line-height: 1.15;
+  }
+  .menu-sub {
+    font-size: 13px; color: #b5a994; margin: 8px 0 20px; line-height: 1.55;
+  }
+  .menu-actions { display: flex; flex-direction: column; gap: 10px; }
+  .menu-hint {
+    margin-top: 16px; font-size: 11.5px; color: #8c99aa; line-height: 1.5;
+    border-top: 1px dashed rgba(199,187,163,0.22); padding-top: 10px;
+  }
+
+  /* 2. 顶部栏（坐姿与单屏特写共用） */
+  #top-bar {
+    position: fixed; top: 14px; left: 16px; right: 16px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    z-index: 20; pointer-events: none;
+    transition: opacity 0.35s ease;
+  }
+  #top-bar.hidden-ui { opacity: 0; }
+  #top-bar > * { pointer-events: auto; }
+  .top-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  #status-pill {
+    padding: 6px 12px; font-size: 12.5px; color: #d5cbb8;
+    max-width: min(56vw, 480px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  #status-pill span.accent { color: #d49a45; font-weight: 700; }
+
+  /* 3. 坐姿底部 8 屏快捷跳转条 */
+  #seated-bar {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 6px; padding: 7px 10px;
+    z-index: 20; max-width: calc(100vw - 24px); overflow-x: auto;
+    transition: opacity 0.35s ease, transform 0.35s ease;
+  }
+  #seated-bar.hidden-ui { opacity: 0; pointer-events: none; transform: translateX(-50%) translateY(16px); }
+
+  /* 4. 单屏特写底部指令输入框 */
+  #cmd-bar {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+    width: min(640px, calc(100vw - 24px));
+    z-index: 20;
+    transition: opacity 0.35s ease, transform 0.35s ease;
+  }
+  #cmd-bar.hidden-ui { opacity: 0; pointer-events: none; transform: translateX(-50%) translateY(16px); }
+  #cmd-input {
+    flex: 1; min-width: 0;
+    background: #080b08; color: #72c97e;
+    border: 1.5px solid rgba(114, 201, 126, 0.48);
+    padding: 8px 11px; font-size: 13.5px; font-family: inherit;
+    outline: none; border-radius: 2px;
+    user-select: text; -webkit-user-select: text;
+  }
+  #cmd-input::placeholder { color: #677688; }
+  #cmd-input:focus { border-color: #75dcf0; box-shadow: 0 0 0 2px rgba(117,220,240,0.18); }
+
+  /* 5. Toast 提示 */
+  #toast {
+    position: fixed; bottom: 78px; left: 50%; transform: translateX(-50%);
+    padding: 7px 16px; font-size: 12.5px; color: #e8e2d5;
+    z-index: 30; pointer-events: none;
+    opacity: 0; transition: opacity 0.25s ease;
+  }
+  #toast.show { opacity: 1; }
+
+  /* 右上角常驻音效按钮 */
+  #mute-btn {
+    position: fixed; top: 14px; right: 16px; z-index: 25;
+  }
+  #top-bar:not(.hidden-ui) ~ #mute-btn { display: none; }
+</style>
+</head>
+<body>
+  <canvas id="stage"></canvas>
+  <div class="vignette"></div>
+  <div id="noise-overlay"></div>
+
+  <!-- 主菜单 -->
+  <div id="menu-overlay" class="sketch-box">
+    <div class="menu-tag">TERMINAL // 地下工业机房 · PSX GRIME</div>
+    <div class="menu-title">DARK ATELIER</div>
+    <div class="menu-sub">恶魔轮盘工业废土暗室风 · 八屏终端机房<br/>八台曲面屏 · 全尺寸 104 键键盘 · 机柜液冷与 CRT 笔记本</div>
+    <div class="menu-actions">
+      <button id="btn-start" class="sketch-btn primary">走过去坐下 · 进入房间</button>
+    </div>
+    <div class="menu-hint">
+      • 移动鼠标 / 触控滑动可触发 3D 视差<br/>
+      • 坐下后点击任意显示器可推进特写，支持屏内按钮点击与键盘指令输入
+    </div>
+  </div>
+
+  <!-- 顶部导航栏（坐姿 / 单屏模式） -->
+  <div id="top-bar" class="hidden-ui">
+    <div class="top-group">
+      <button id="btn-back" class="sketch-btn">&lt; 退回桌前</button>
+      <div id="status-pill" class="sketch-box">
+        <span class="accent">SEATED</span> · 点击任意显示器或右侧 CRT 上的笔记本推进特写（按 1~9 快捷切换）
+      </div>
+    </div>
+    <div class="top-group">
+      <button id="btn-prev-mon" class="sketch-btn" style="display:none;">&lt; 上一屏</button>
+      <button id="btn-next-mon" class="sketch-btn" style="display:none;">下一屏 &gt;</button>
+      <button id="btn-menu" class="sketch-btn">起身回主菜单</button>
+      <button id="btn-sound-top" class="sketch-btn">音效: 开</button>
+    </div>
+  </div>
+
+  <button id="mute-btn" class="sketch-btn">音效: 开</button>
+
+  <!-- 坐姿底部 8 屏快捷条 -->
+  <div id="seated-bar" class="sketch-box hidden-ui"></div>
+
+  <!-- 单屏特写底部指令栏 -->
+  <div id="cmd-bar" class="sketch-box hidden-ui">
+    <input id="cmd-input" type="text" autocomplete="off" spellcheck="false"
+      placeholder="输入指令（help / status / open 1-8 / light dim|glow / sanity / exit）..." />
+    <button id="btn-cmd-send" class="sketch-btn">执行 Enter</button>
+  </div>
+
+  <!-- 反馈 Toast -->
+  <div id="toast" class="sketch-box"></div>
+
+<script>
+window.onload = function () {
+  // =========================================================================
+  // 1. 饥荒手绘哥特调色板与场景常量（与 DoraDarkRoom3D/src/config.ts 保持 1:1 同步）
+  // =========================================================================
+  const PAL = {
+    inkBlack: "#090a08",
+    inkSoft: "#181a15",
+    hatchDark: "rgba(8, 9, 7, 0.72)",
+    hatchMid: "rgba(18, 20, 15, 0.45)",
+    wallBase: "#21241e",
+    wallShade: "#161814",
+    wallTrim: "#1a1c17",
+    floorBase: "#1c1c17",
+    floorAlt: "#141511",
+    deskTop: "#27241d",
+    deskEdge: "#171612",
+    shelfWood: "#24211a",
+    chairLeather: "#1b1d19",
+    chairHi: "#353830",
+    paperCream: "#b8b39e",
+    paperAged: "#8a8572",
+    bookBurgundy: "#4c261f",
+    bookOlive: "#2f3829",
+    bookNavy: "#242c2e",
+    bookOchre: "#573f24",
+    bookPlum: "#382c29",
+    boxCardboard: "#473b2a",
+    metalDark: "#1c1f1b",
+    metalLight: "#3e423a",
+    coffeeCan: "#522b1e",
+    coffeeLabel: "#bfb79e",
+    kbChassis: "#191b17",
+    kbEdge: "#0c0d0b",
+    kbKeyBase: "#2d3029",
+    kbKeyMod: "#21241e",
+    kbKeyAccent: "#6b2922",
+    kbKeyActive: "#72c97e",
+    kbLegend: "#cbd4bf",
+    bezelDark: "#1b1e19",
+    bezelInner: "#0c0e0c",
+    screenBg: "#0a100c",
+    screenPanel: "#121d15",
+    glowCyan: "#72c97e",    // 恶魔轮盘复古荧光绿 CRT
+    glowViolet: "#c99542",  // 工业钠灯琥珀色
+    glowMint: "#68bf79",    // 信号绿
+    glowAmber: "#d99d43",   // 警告琥珀
+    glowRose: "#c9423a",    // 血红警报
+    textMain: "#cdd6c4",
+    textMuted: "#74826f",
+  };
+
+  const MONITOR_SPECS = (() => {
+    // 紧挨曲面环抱排布（单屏宽 0.66m、高 0.43m，相邻边框无缝紧贴）
+    const cols = [
+      { col: 0, yawDeg: 24, x: -0.964, z: -1.252 },
+      { col: 1, yawDeg: 8,  x: -0.331, z: -1.434 },
+      { col: 2, yawDeg: -8, x:  0.331, z: -1.434 },
+      { col: 3, yawDeg: -24, x: 0.964, z: -1.252 },
+    ];
+    const meta = [
+      { code: "M-01", title: "SYS://TERMINAL", subtitle: "核心指令终端", accent: PAL.glowCyan, app: "terminal" },
+      { code: "M-02", title: "ARC://DOSSIER", subtitle: "手绘档案库", accent: PAL.glowViolet, app: "archive" },
+      { code: "M-03", title: "MAP://SECTOR", subtitle: "区域手绘雷达", accent: PAL.glowMint, app: "map" },
+      { code: "M-04", title: "BIO://SANITY", subtitle: "理智与环境监测", accent: PAL.glowAmber, app: "sanity" },
+      { code: "M-05", title: "MSG://INBOX", subtitle: "加密信笺终端", accent: PAL.glowRose, app: "inbox" },
+      { code: "M-06", title: "CORE://CONSOLE", subtitle: "主控交互面板", accent: PAL.glowCyan, app: "console" },
+      { code: "M-07", title: "OPS://TASKS", subtitle: "行动备忘清单", accent: PAL.glowMint, app: "tasks" },
+      { code: "M-08", title: "AUX://AMBIENT", subtitle: "房间灯光与信号", accent: PAL.glowViolet, app: "audio" },
+    ];
+    // 上排向下倾(+14°)，下排略向上仰(-7°)，沿法线做微偏移使上下排接缝紧贴
+    const rows = [
+      { row: 1, y: 1.506, pitchDeg: 14, normalOffset: 0.052 },
+      { row: 0, y: 1.078, pitchDeg: -7, normalOffset: 0.026 },
+    ];
+    const list = [];
+    let id = 0;
+    for (const r of rows) {
+      for (const c of cols) {
+        const m = meta[id];
+        const yawRad = (c.yawDeg * Math.PI) / 180;
+        const nx = Math.sin(yawRad);
+        const nz = Math.cos(yawRad);
+        list.push({
+          id, code: m.code, title: m.title, subtitle: m.subtitle,
+          accent: m.accent, app: m.app,
+          x: c.x + nx * r.normalOffset,
+          y: r.y,
+          z: c.z + nz * r.normalOffset,
+          angleX: r.pitchDeg, angleY: c.yawDeg,
+          worldW: 0.66, worldH: 0.43,
+          pxW: 440, pxH: 288,
+        });
+        id++;
+      }
+    }
+    // 第 9 块可交互屏幕：摆放在右侧可见大屁股 CRT 顶部的点亮笔记本电脑屏幕
+    list.push({
+      id: 8,
+      code: "LT-09",
+      title: "NODE://LAPTOP",
+      subtitle: "CRT顶便携终端",
+      accent: PAL.glowCyan,
+      app: "laptop",
+      x: 1.46,
+      y: 1.175,
+      z: -0.82,
+      angleX: -8,
+      angleY: -40,
+      worldW: 0.44,
+      worldH: 0.28,
+      pxW: 400,
+      pxH: 256,
+      isLaptop: true,
+    });
+    return list;
+  })();
+
+  // =========================================================================
+  // 2. Web Audio 极简合成音效（机械按键声、脚步低音、屏幕切换嘀声）
+  // =========================================================================
+  let audioCtx = null;
+  let soundMuted = false;
+
+  function ensureAudio() {
+    if (soundMuted) return null;
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+    return audioCtx;
+  }
+
+  function playKeyClick() {
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(520 + Math.random() * 140, now);
+    osc.frequency.exponentialRampToValueAtTime(140, now + 0.035);
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.045);
+  }
+
+  function playUiBeep(freq = 660, dur = 0.06) {
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.055, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + dur + 0.01);
+  }
+
+  // =========================================================================
+  // 3. 饥荒手绘墨线 Canvas 绘图工具库（对应 src/sketch.ts）
+  // =========================================================================
+  class SeededRand {
+    constructor(seed) {
+      this.s = seed % 2147483647;
+      if (this.s <= 0) this.s += 2147483646;
+    }
+    next() {
+      this.s = (this.s * 16807) % 2147483647;
+      return (this.s - 1) / 2147483646;
+    }
+    range(a, b) { return a + (b - a) * this.next(); }
+  }
+
+  function makeCanvas(w, h) {
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const ctx = c.getContext("2d");
+    return { canvas: c, ctx };
+  }
+
+  function wonkyRect(x, y, w, h, rand, jitter = 0.8, skewTop = 0) {
+    jitter *= 0.32; skewTop *= 0.25;
+    return [
+      [x + skewTop + rand.range(-jitter, jitter), y + rand.range(-jitter, jitter)],
+      [x + w + skewTop + rand.range(-jitter, jitter), y + rand.range(-jitter, jitter)],
+      [x + w + rand.range(-jitter, jitter), y + h + rand.range(-jitter, jitter)],
+      [x + rand.range(-jitter, jitter), y + h + rand.range(-jitter, jitter)],
+    ];
+  }
+
+  // 恶魔轮盘 PSX 工业锈渍、混凝土污斑与像素噪点抖动
+  function drawInkSplatters(ctx, x, y, w, h, count, rand) {
+    ctx.save();
+    for (let i = 0; i < count; i++) {
+      const sx = Math.floor((x + rand.range(0, w)) / 4) * 4;
+      const sy = Math.floor((y + rand.range(0, h)) / 4) * 4;
+      const rw = Math.floor(rand.range(6, 26) / 4) * 4;
+      const rh = Math.floor(rand.range(6, 38) / 4) * 4;
+      ctx.fillStyle = rand.next() < 0.45 ? "rgba(74, 42, 22, 0.24)" : "rgba(8, 10, 8, 0.34)";
+      ctx.fillRect(sx, sy, rw, rh);
+    }
+    // PS1 复古棋盘格 Bayer 抖动点阵
+    ctx.fillStyle = "rgba(0, 0, 0, 0.16)";
+    for (let gy = y; gy < y + h; gy += 6) {
+      for (let gx = x + ((gy / 6) % 2) * 3; gx < x + w; gx += 6) {
+        ctx.fillRect(gx, gy, 2, 2);
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawInkPoly(ctx, pts, fill, rand, opts = {}) {
+    const inkW = opts.inkW ?? 2.2;
+    const inkColor = opts.inkColor ?? PAL.inkBlack;
+    const overhang = opts.overhang ?? 4.2;
+    const doubleStroke = opts.doubleStroke ?? true;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+
+    ctx.lineCap = "round";
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const d = Math.hypot(dx, dy) || 1;
+      const ux = dx / d, uy = dy / d;
+      const e1 = rand.range(0.5, overhang), e2 = rand.range(0.5, overhang);
+      ctx.beginPath();
+      ctx.moveTo(a[0] - ux * e1, a[1] - uy * e1);
+      ctx.lineTo(b[0] + ux * e2, b[1] + uy * e2);
+      ctx.strokeStyle = inkColor;
+      ctx.lineWidth = inkW * 0.92;
+      ctx.stroke();
+
+      if (doubleStroke) {
+        // 疾画双层细炭笔复线（比饥荒更锐利、神经质的钢笔草稿线）
+        for (let pass = 0; pass < 2; pass++) {
+          const j = inkW * (0.8 + pass * 0.55);
+          ctx.beginPath();
+          ctx.moveTo(a[0] + rand.range(-j, j), a[1] + rand.range(-j, j));
+          ctx.lineTo(b[0] + rand.range(-j, j), b[1] + rand.range(-j, j));
+          ctx.strokeStyle = pass === 0 ? PAL.inkBlack : PAL.inkSoft;
+          ctx.lineWidth = Math.max(0.7, inkW * (0.42 - pass * 0.12));
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawInkRect(ctx, x, y, w, h, fill, rand, opts = {}) {
+    const pts = wonkyRect(x, y, w, h, rand, opts.jitter ?? 2.4, opts.skewTop ?? 0);
+    drawInkPoly(ctx, pts, fill, rand, opts);
+  }
+
+  function drawCrossHatch(ctx, x, y, w, h, rand, opts = {}) {
+    const spacing = opts.spacing ?? 11;
+    const color = opts.color ?? PAL.hatchDark;
+    const cross = opts.cross ?? false;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = opts.lineW ?? 1.1;
+    const span = w + h;
+    for (let o = -h; o < span; o += spacing) {
+      ctx.beginPath();
+      ctx.moveTo(x + o + rand.range(-1.5, 1.5), y + h);
+      ctx.lineTo(x + o + h + rand.range(-1.5, 1.5), y);
+      ctx.stroke();
+    }
+    if (cross) {
+      for (let o = -h; o < span; o += spacing * 1.45) {
+        ctx.beginPath();
+        ctx.moveTo(x + o + rand.range(-1.5, 1.5), y);
+        ctx.lineTo(x + o + h + rand.range(-1.5, 1.5), y + h);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawGlow(ctx, cx, cy, r, rgbaCenter) {
+    const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, r);
+    g.addColorStop(0, rgbaCenter);
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawPaperGrain(ctx, w, h, count, rand) {
+    ctx.fillStyle = "rgba(12, 9, 8, 0.25)";
+    for (let i = 0; i < count; i++) {
+      ctx.beginPath();
+      ctx.arc(rand.range(0, w), rand.range(0, h), rand.range(0.8, 2.2), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // =========================================================================
+  // 4. 初始化 Three.js 场景与 2.5D 纸片表面工厂
+  // =========================================================================
+  const canvasEl = document.getElementById("stage");
+  const renderer = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setClearColor(0x060706, 1);
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x060706, 0.215);
+
+  const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.05, 30);
+
+  function addPaperSurface(canvas, worldW, worldH, pos, rotDeg = {}, transparent = true, crispText = false) {
+    const tex = new THREE.CanvasTexture(canvas);
+    if (crispText) {
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    } else {
+      tex.minFilter = THREE.NearestFilter;
+      tex.magFilter = THREE.NearestFilter;
+    }
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent,
+      side: THREE.DoubleSide,
+      alphaTest: transparent ? 0.02 : 0,
+    });
+    const geo = new THREE.PlaneGeometry(worldW, worldH);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(pos.x, pos.y, pos.z);
+    mesh.rotation.order = "YXZ";
+    mesh.rotation.x = ((rotDeg.x || 0) * Math.PI) / 180;
+    mesh.rotation.y = ((rotDeg.y || 0) * Math.PI) / 180;
+    mesh.rotation.z = ((rotDeg.z || 0) * Math.PI) / 180;
+    scene.add(mesh);
+    return { mesh, tex, mat };
+  }
+
+  // =========================================================================
+  // 5. 构建昏暗房间、书桌、咖啡罐、角落书堆/杂物/音箱与电脑椅
+  // =========================================================================
+  let backWallGlowMesh = null;
+  let chairMesh = null;
+  let pcLedMesh = null;
+  const rackLedMeshes = [];
+  const coolantBubbleMeshes = [];
+  let crtStaticTex = null;
+  let crtStaticCtx = null;
+  let coolingPumpFast = false;
+  let rackOverdrive = false;
+  let crtStaticOn = true;
+
+  function buildRoom() {
+    // 5a. 后墙（手绘哥特竖条纹 + 书架 + 盒装杂物 + 便签）
+    {
+      const W = 1024, H = 560;
+      const { canvas, ctx } = makeCanvas(W, H);
+      const rand = new SeededRand(101);
+      // 恶魔轮盘风格：潮湿发霉混凝土砖墙 + 工业锈迹水痕 + 顶灯微弱钠黄光晕
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+      bgGrad.addColorStop(0, "#0e100d");
+      bgGrad.addColorStop(0.45, "#22251e");
+      bgGrad.addColorStop(0.85, "#171914");
+      bgGrad.addColorStop(1, "#0b0c0a");
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, W, H);
+
+      // 工业混凝土板块接缝与铆钉/脏瓷砖格纹
+      ctx.strokeStyle = "rgba(7, 8, 6, 0.72)";
+      ctx.lineWidth = 2;
+      for (let gx = 0; gx < W; gx += 64) {
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke();
+      }
+      for (let gy = 0; gy < H; gy += 64) {
+        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
+      }
+      // 斑驳发霉与铁锈水渍
+      drawInkSplatters(ctx, 0, 0, W, H, 85, rand);
+      // 顶置昏暗工业钠灯落下的病态微黄锥光（核心聚焦书桌上方，四周坠入纯黑）
+      drawGlow(ctx, W * 0.5, 110, 320, "rgba(176, 134, 62, 0.22)");
+      drawCrossHatch(ctx, 0, 0, W * 0.24, H, rand, { spacing: 14, cross: true, color: "rgba(5,6,5,0.72)" });
+      drawCrossHatch(ctx, W * 0.76, 0, W * 0.24, H, rand, { spacing: 14, cross: true, color: "rgba(5,6,5,0.72)" });
+      drawInkRect(ctx, 4, H - 40, W - 8, 36, PAL.wallTrim, rand, { jitter: 2 });
+
+      // 右侧墙面书架与杂物（呼应参考图）
+      drawInkRect(ctx, 690, 226, 260, 14, PAL.shelfWood, rand);
+      drawInkRect(ctx, 690, 336, 260, 14, PAL.shelfWood, rand);
+      drawInkRect(ctx, 710, 174, 48, 52, PAL.boxCardboard, rand, { skewTop: -3 });
+      drawInkRect(ctx, 766, 180, 52, 46, PAL.bookNavy, rand, { skewTop: 2 });
+      drawInkRect(ctx, 830, 168, 62, 58, PAL.metalDark, rand);
+      drawInkRect(ctx, 712, 276, 74, 60, PAL.metalDark, rand);
+      ctx.fillStyle = PAL.inkBlack; ctx.beginPath(); ctx.arc(749, 304, 16, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = PAL.metalLight; ctx.beginPath(); ctx.arc(749, 304, 10, 0, Math.PI * 2); ctx.fill();
+      for (let i = 0; i < 8; i++) {
+        drawInkRect(ctx, 800 + i * 15, 286 - (i % 3) * 4, 12, 48 + (i % 3) * 4,
+          i % 2 === 0 ? PAL.paperAged : PAL.bookPlum, rand, { jitter: 1, inkW: 1.5, doubleStroke: false });
+      }
+      // 左侧海报与便签
+      drawInkRect(ctx, 118, 120, 110, 130, PAL.wallTrim, rand, { jitter: 3, skewTop: -4 });
+      drawCrossHatch(ctx, 124, 126, 98, 118, rand, { spacing: 11, color: PAL.hatchMid });
+      drawInkRect(ctx, 250, 130, 40, 44, PAL.paperAged, rand, { jitter: 2, skewTop: 5 });
+      drawPaperGrain(ctx, W, H, 100, rand);
+
+      addPaperSurface(canvas, 6.4, 3.5, { x: 0, y: 1.72, z: -2.45 }, {}, false);
+    }
+
+    // 独立墙面屏幕辉光层（可通过 light 命令动态调暗/提亮）
+    {
+      const { canvas, ctx } = makeCanvas(512, 280);
+      drawGlow(ctx, 210, 135, 165, "rgba(114, 201, 126, 0.20)");
+      drawGlow(ctx, 315, 145, 155, "rgba(196, 142, 58, 0.24)");
+      const res = addPaperSurface(canvas, 5.2, 2.8, { x: 0, y: 1.68, z: -2.42 }, {}, true);
+      res.mat.opacity = 0.34;
+      backWallGlowMesh = res.mesh;
+    }
+
+    // 5b. 左右侧墙
+    for (const side of [-1, 1]) {
+      const W = 640, H = 440;
+      const { canvas, ctx } = makeCanvas(W, H);
+      const rand = new SeededRand(side < 0 ? 202 : 203);
+      const swGrad = ctx.createLinearGradient(0, 0, 0, H);
+      swGrad.addColorStop(0, "#0c0e0b");
+      swGrad.addColorStop(0.5, "#1b1e18");
+      swGrad.addColorStop(1, "#090a08");
+      ctx.fillStyle = swGrad;
+      ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = "rgba(6,7,5,0.65)"; ctx.lineWidth = 2;
+      for (let gx = 0; gx < W; gx += 64) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke(); }
+      for (let gy = 0; gy < H; gy += 64) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke(); }
+      drawInkSplatters(ctx, 0, 0, W, H, 46, rand);
+      drawInkRect(ctx, 4, H - 38, W - 8, 34, PAL.wallTrim, rand);
+      if (side < 0) {
+        drawInkRect(ctx, 180, 100, 140, 160, PAL.wallBase, rand, { jitter: 3 });
+        ctx.strokeStyle = PAL.inkBlack; ctx.lineWidth = 3;
+        for (let r = 0; r < 5; r++) {
+          ctx.beginPath(); ctx.moveTo(195, 126 + r * 26); ctx.lineTo(305, 126 + r * 26); ctx.stroke();
+        }
+      } else {
+        drawInkRect(ctx, 280, 195, 180, 12, PAL.shelfWood, rand);
+        drawInkRect(ctx, 310, 136, 56, 58, PAL.bookOchre, rand, { skewTop: 3 });
+      }
+      addPaperSurface(canvas, 4.6, 3.4, { x: side * 3.15, y: 1.7, z: -0.4 }, { y: side < 0 ? 90 : -90 }, false);
+    }
+
+    // 5c. 手绘木板地面
+    {
+      const W = 768, H = 640;
+      const { canvas, ctx } = makeCanvas(W, H);
+      const rand = new SeededRand(303);
+      ctx.fillStyle = PAL.floorBase;
+      ctx.fillRect(0, 0, W, H);
+      for (let y = 0; y < H; y += 44) {
+        if ((y / 44) % 2 === 0) {
+          ctx.fillStyle = PAL.floorAlt;
+          ctx.fillRect(0, y, W, 44);
+        }
+        ctx.strokeStyle = PAL.inkBlack; ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.moveTo(0, y + rand.range(-1.5, 1.5)); ctx.lineTo(W, y + rand.range(-1.5, 1.5)); ctx.stroke();
+        const jx = rand.range(120, W - 120);
+        ctx.beginPath(); ctx.moveTo(jx, y); ctx.lineTo(jx, y + 44); ctx.stroke();
+      }
+      drawInkRect(ctx, 180, 120, 410, 155, "rgba(10,8,7,0.68)", rand, { jitter: 6, inkW: 1.5, doubleStroke: false });
+      drawCrossHatch(ctx, 190, 128, 390, 140, rand, { spacing: 12, cross: true });
+      // 地面大面积杂乱电源线与网线纠缠（呼应 Lain 房间氛围）
+      ctx.save();
+      ctx.lineCap = "round";
+      for (let i = 0; i < 34; i++) {
+        ctx.beginPath();
+        const sx = rand.range(40, W - 40);
+        const sy = rand.range(60, H - 50);
+        ctx.moveTo(sx, sy);
+        const c1x = sx + rand.range(-130, 130);
+        const c1y = sy + rand.range(-90, 90);
+        const c2x = sx + rand.range(-150, 150);
+        const c2y = sy + rand.range(-110, 110);
+        const ex = sx + rand.range(-190, 190);
+        const ey = sy + rand.range(-120, 120);
+        ctx.bezierCurveTo(c1x, c1y, c2x, c2y, ex, ey);
+        ctx.strokeStyle = i % 5 === 0 ? "#242830" : "#0b090c";
+        ctx.lineWidth = rand.range(2.2, 4.4);
+        ctx.stroke();
+      }
+      // 地面拖线板与微红电源指示灯
+      drawInkRect(ctx, 210, 345, 76, 22, "#242226", rand, { jitter: 1.2, inkW: 1.8 });
+      ctx.fillStyle = "#d94e5a";
+      ctx.beginPath(); ctx.arc(220, 356, 3.2, 0, Math.PI * 2); ctx.fill();
+      drawInkRect(ctx, 520, 310, 68, 20, "#242226", rand, { jitter: 1.2, inkW: 1.8 });
+      ctx.fillStyle = "#72deb0";
+      ctx.beginPath(); ctx.arc(530, 320, 2.8, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      addPaperSurface(canvas, 6.4, 5.4, { x: 0, y: 0, z: -0.25 }, { x: -90 }, false);
+    }
+
+    // 5d. 电脑桌桌面 + 鼠标垫/鼠标 + 散落草稿纸
+    {
+      const W = 768, H = 260;
+      const { canvas, ctx } = makeCanvas(W, H);
+      const rand = new SeededRand(404);
+      drawInkRect(ctx, 7, 7, W - 14, H - 14, PAL.deskTop, rand, { jitter: 3.5, inkW: 3.5 });
+      ctx.strokeStyle = PAL.hatchMid; ctx.lineWidth = 1.2;
+      for (let y = 34; y < H - 20; y += 34) {
+        ctx.beginPath(); ctx.moveTo(24, y + rand.range(-3, 3)); ctx.lineTo(W - 24, y + rand.range(-3, 3)); ctx.stroke();
+      }
+      drawCrossHatch(ctx, 22, 16, W - 44, 82, rand, { spacing: 13, color: "rgba(10,8,7,0.36)" });
+      drawGlow(ctx, W * 0.44, 95, 155, "rgba(114, 201, 126, 0.16)");
+      drawGlow(ctx, W * 0.58, 95, 145, "rgba(196, 142, 58, 0.18)");
+
+      // 鼠标垫与鼠标
+      drawInkRect(ctx, 526, 134, 108, 86, PAL.bezelDark, rand, { jitter: 2.2, inkW: 2.2 });
+      drawInkRect(ctx, 532, 140, 96, 74, PAL.bezelInner, rand, { jitter: 1.4, inkW: 1.2, doubleStroke: false });
+      drawInkRect(ctx, 568, 154, 28, 42, PAL.kbKeyBase, rand, { jitter: 1.8, inkW: 2.0 });
+      ctx.strokeStyle = PAL.inkBlack; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(582, 155); ctx.lineTo(582, 172); ctx.stroke();
+      ctx.fillStyle = PAL.glowCyan; ctx.beginPath(); ctx.arc(582, 164, 2.5, 0, Math.PI * 2); ctx.fill();
+
+      // 桌面草稿纸
+      drawInkRect(ctx, 96, 128, 68, 82, PAL.paperAged, rand, { skewTop: 8 });
+      drawInkRect(ctx, 118, 138, 64, 76, PAL.paperCream, rand, { skewTop: -6 });
+      ctx.strokeStyle = PAL.inkSoft; ctx.lineWidth = 1.3;
+      for (let i = 0; i < 4; i++) {
+        ctx.beginPath(); ctx.moveTo(128, 154 + i * 12); ctx.lineTo(170, 155 + i * 12); ctx.stroke();
+      }
+      addPaperSurface(canvas, 3.1, 0.92, { x: 0, y: 0.78, z: -1.25 }, { x: -90 }, true);
+    }
+
+    // 5e. 桌沿与左右桌腿抽屉柜
+    {
+      const W = 768, H = 260;
+      const { canvas, ctx } = makeCanvas(W, H);
+      const rand = new SeededRand(405);
+      drawInkRect(ctx, 6, 4, W - 12, 34, PAL.deskEdge, rand, { inkW: 3.0 });
+      drawInkRect(ctx, 14, 38, 130, H - 44, PAL.deskEdge, rand, { inkW: 2.8 });
+      for (let d = 0; d < 3; d++) {
+        const dy = 48 + d * 68;
+        drawInkRect(ctx, 26, dy, 106, 54, PAL.deskTop, rand, { jitter: 1.8, inkW: 2.0 });
+        ctx.strokeStyle = PAL.inkBlack; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(64, dy + 27); ctx.lineTo(94, dy + 27); ctx.stroke();
+      }
+      drawInkRect(ctx, W - 64, 38, 48, H - 44, PAL.deskEdge, rand, { inkW: 2.8 });
+      drawCrossHatch(ctx, W - 58, 44, 36, H - 56, rand, { spacing: 11 });
+      addPaperSurface(canvas, 3.1, 0.78, { x: 0, y: 0.39, z: -0.79 }, {}, true);
+    }
+
+    // 5f. 桌面紫色咖啡罐（带吸管，致敬参考图）
+    {
+      const { canvas, ctx } = makeCanvas(120, 170);
+      const rand = new SeededRand(406);
+      drawInkRect(ctx, 32, 56, 56, 94, PAL.coffeeCan, rand, { skewTop: -2, inkW: 2.6 });
+      drawInkRect(ctx, 34, 82, 52, 36, PAL.coffeeLabel, rand, { jitter: 1.5, inkW: 1.8 });
+      drawCrossHatch(ctx, 34, 58, 20, 88, rand, { spacing: 7, color: "rgba(12,8,14,0.45)" });
+      ctx.strokeStyle = PAL.inkBlack; ctx.lineWidth = 6; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(68, 56); ctx.lineTo(78, 26); ctx.lineTo(96, 20); ctx.stroke();
+      ctx.strokeStyle = PAL.paperCream; ctx.lineWidth = 3.2;
+      ctx.beginPath(); ctx.moveTo(68, 56); ctx.lineTo(78, 26); ctx.lineTo(96, 20); ctx.stroke();
+      ctx.fillStyle = PAL.inkBlack; ctx.font = "bold 12px monospace"; ctx.textAlign = "center";
+      ctx.fillText("COFFEE", 60, 104);
+      addPaperSurface(canvas, 0.12, 0.18, { x: -0.78, y: 0.87, z: -0.92 }, { y: 18 }, true);
+    }
+
+    // 5g. 书堆纸片工厂
+    function addBookStack(seed, count, worldW, worldH, pos, rotY) {
+      const W = 220, H = 260;
+      const { canvas, ctx } = makeCanvas(W, H);
+      const rand = new SeededRand(seed);
+      const cols = [PAL.bookBurgundy, PAL.bookOlive, PAL.bookNavy, PAL.bookOchre, PAL.bookPlum];
+      const stepH = Math.min(26, (H - 42) / count);
+      let curY = H - 14;
+      for (let i = 0; i < count; i++) {
+        const bw = rand.range(126, 176);
+        const bh = stepH * rand.range(0.85, 1.05);
+        const bx = (W - bw) * 0.5 + rand.range(-12, 12);
+        const by = curY - bh;
+        drawInkRect(ctx, bx, by, bw, bh, cols[i % cols.length], rand, { jitter: 2, skewTop: rand.range(-4, 4), inkW: 2.3 });
+        drawInkRect(ctx, bx + bw * 0.56, by + bh * 0.22, bw * 0.36, bh * 0.56, PAL.paperAged, rand, { jitter: 1, inkW: 1.2, doubleStroke: false });
+        drawCrossHatch(ctx, bx + 4, by + 3, bw * 0.4, bh - 6, rand, { spacing: 8, color: "rgba(12,9,8,0.38)" });
+        curY = by + 2;
+      }
+      drawInkPoly(ctx, [[56, curY], [156, curY - 4], [172, curY - 22], [68, curY - 18]], PAL.paperCream, rand, { inkW: 2.2 });
+      addPaperSurface(canvas, worldW, worldH, pos, { y: rotY }, true);
+    }
+
+    addBookStack(611, 9, 0.56, 0.72, { x: -1.68, y: 0.36, z: -0.95 }, 24);
+    addBookStack(612, 6, 0.48, 0.52, { x: -2.18, y: 0.26, z: -1.62 }, 36);
+    addBookStack(621, 8, 0.54, 0.66, { x: 1.72, y: 0.33, z: -1.04 }, -26);
+
+    // 5h. 左角落：纸箱 + 旧主机机箱
+    {
+      const W = 240, H = 220;
+      const { canvas, ctx } = makeCanvas(W, H);
+      const rand = new SeededRand(606);
+      drawInkRect(ctx, 14, 110, 118, 96, PAL.boxCardboard, rand, { jitter: 3, skewTop: -4, inkW: 2.6 });
+      drawCrossHatch(ctx, 18, 114, 48, 86, rand, { spacing: 9 });
+      ctx.strokeStyle = PAL.inkBlack; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(16, 138); ctx.lineTo(130, 140); ctx.stroke();
+
+      drawInkRect(ctx, 140, 48, 78, 158, PAL.metalDark, rand, { jitter: 2.4, skewTop: 3, inkW: 2.6 });
+      drawInkRect(ctx, 150, 66, 58, 18, PAL.bezelInner, rand, { jitter: 1.2, inkW: 1.5 });
+      drawInkRect(ctx, 150, 92, 58, 16, PAL.bezelInner, rand, { jitter: 1.2, inkW: 1.5 });
+      drawCrossHatch(ctx, 150, 132, 56, 56, rand, { spacing: 7, cross: true });
+      addPaperSurface(canvas, 0.82, 0.78, { x: -2.02, y: 0.39, z: -1.28 }, { y: 32 }, true);
+
+      // 闪烁 LED 点
+      const ledC = makeCanvas(32, 32);
+      drawGlow(ledC.ctx, 16, 16, 14, "rgba(117, 220, 240, 0.95)");
+      const ledRes = addPaperSurface(ledC.canvas, 0.05, 0.05, { x: -1.85, y: 0.56, z: -1.16 }, { y: 32 }, true);
+      pcLedMesh = ledRes.mesh;
+    }
+
+    // 5i. 右角落：杂物箱 + 复古双单元方音箱 + 饮料罐
+    {
+      const W = 250, H = 230;
+      const { canvas, ctx } = makeCanvas(W, H);
+      const rand = new SeededRand(609);
+      drawInkRect(ctx, 108, 122, 126, 94, PAL.boxCardboard, rand, { jitter: 3, skewTop: 5, inkW: 2.6 });
+      drawCrossHatch(ctx, 164, 128, 60, 82, rand, { spacing: 9, cross: true });
+
+      drawInkRect(ctx, 32, 40, 88, 142, PAL.metalDark, rand, { jitter: 2.4, skewTop: -3, inkW: 2.8 });
+      ctx.fillStyle = PAL.inkBlack; ctx.beginPath(); ctx.arc(76, 78, 19, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = PAL.metalLight; ctx.beginPath(); ctx.arc(76, 78, 11, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = PAL.inkBlack; ctx.beginPath(); ctx.arc(76, 136, 29, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = PAL.metalLight; ctx.beginPath(); ctx.arc(76, 136, 20, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = PAL.inkBlack; ctx.beginPath(); ctx.arc(76, 136, 8, 0, Math.PI * 2); ctx.fill();
+
+      drawInkRect(ctx, 146, 82, 24, 38, PAL.coffeeCan, rand, { jitter: 1.4, inkW: 1.8 });
+      drawInkRect(ctx, 176, 86, 22, 34, PAL.bookOlive, rand, { jitter: 1.4, inkW: 1.8 });
+      addPaperSurface(canvas, 0.88, 0.82, { x: 2.08, y: 0.41, z: -1.36 }, { y: -34 }, true);
+    }
+
+    // 5j. 桌前高背电脑椅剪影（主菜单可见，坐下后隐藏）
+    {
+      const W = 200, H = 300;
+      const { canvas, ctx } = makeCanvas(W, H);
+      const rand = new SeededRand(707);
+      drawInkPoly(ctx, [[52, 160], [148, 162], [156, 30], [122, 12], [62, 16], [44, 42]], PAL.chairLeather, rand, { inkW: 3.2 });
+      drawCrossHatch(ctx, 52, 24, 44, 130, rand, { spacing: 10, color: "rgba(10,7,12,0.52)" });
+      ctx.strokeStyle = PAL.chairHi; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(126, 36); ctx.lineTo(120, 146); ctx.stroke();
+      drawInkRect(ctx, 40, 162, 120, 26, PAL.chairLeather, rand, { jitter: 2.5 });
+      drawInkRect(ctx, 28, 114, 18, 52, PAL.metalDark, rand, { jitter: 1.8 });
+      drawInkRect(ctx, 154, 114, 18, 52, PAL.metalDark, rand, { jitter: 1.8 });
+      drawInkRect(ctx, 92, 188, 16, 76, PAL.metalDark, rand, { jitter: 1.5 });
+      ctx.strokeStyle = PAL.inkBlack; ctx.lineWidth = 7; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(100, 262); ctx.lineTo(32, 286); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(100, 262); ctx.lineTo(168, 286); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(100, 262); ctx.lineTo(100, 292); ctx.stroke();
+      const res = addPaperSurface(canvas, 0.72, 1.06, { x: 0.02, y: 0.54, z: -0.34 }, { y: -18 }, true);
+      chairMesh = res.mesh;
+    }
+
+    // 5j-2. 机柜、路由服务器、液冷散热、废旧大屁股 CRT 堆叠与垂落线缆（填充房间角落氛围）
+    function addServerRack(seed, worldW, worldH, pos, rotY) {
+      const W = 280, H = 540;
+      const { canvas, ctx } = makeCanvas(W, H);
+      const rand = new SeededRand(seed);
+      // 机柜外框
+      drawInkRect(ctx, 10, 10, W - 20, H - 20, "#17161b", rand, { jitter: 2.8, inkW: 3.4 });
+      drawInkRect(ctx, 22, 22, W - 44, H - 44, "#100f14", rand, { jitter: 1.8, inkW: 2.0 });
+      drawCrossHatch(ctx, 22, 22, 28, H - 44, rand, { spacing: 9, color: "rgba(6,5,8,0.75)" });
+
+      // 8 层 1U/2U 路由与服务器刀片
+      const unitCount = 9;
+      const unitH = 48;
+      for (let u = 0; u < unitCount; u++) {
+        const uy = 30 + u * 53;
+        const fill = u % 3 === 0 ? "#202229" : "#191b22";
+        drawInkRect(ctx, 30, uy, W - 60, unitH, fill, rand, { jitter: 1.4, inkW: 1.8, doubleStroke: false });
+        // 左侧散热网孔或网口阵列
+        for (let p = 0; p < 7; p++) {
+          ctx.fillStyle = "#0b0b0e";
+          ctx.fillRect(42 + p * 18, uy + 14, 12, 18);
+          ctx.strokeStyle = "#323642";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(42 + p * 18, uy + 14, 12, 18);
+        }
+        // 右侧机柜把手
+        ctx.strokeStyle = "#484c59";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.moveTo(W - 40, uy + 10); ctx.lineTo(W - 40, uy + unitH - 10); ctx.stroke();
+      }
+      // 机柜前方垂落的杂乱跳线
+      ctx.lineCap = "round";
+      for (let c = 0; c < 8; c++) {
+        const y1 = 48 + rand.range(0, 320);
+        const y2 = y1 + rand.range(45, 160);
+        const x1 = 48 + rand.range(0, 120);
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.bezierCurveTo(x1 - 36, (y1 + y2) * 0.5, x1 + 28, y2 + 12, x1 + rand.range(-30, 35), Math.min(H - 16, y2));
+        ctx.strokeStyle = c % 3 === 0 ? "#2c3442" : "#0b090d";
+        ctx.lineWidth = rand.range(2.0, 3.4);
+        ctx.stroke();
+      }
+      addPaperSurface(canvas, worldW, worldH, pos, { y: rotY }, true);
+
+      // 独立闪烁运行提示灯矩阵（部分绿/青/琥珀/红灯按不同频率闪烁）
+      const ledPalette = ["#4ef2a1", "#75dcf0", "#e8b76b", "#e85d75"];
+      const yawRad = (rotY * Math.PI) / 180;
+      const rightX = Math.cos(yawRad), rightZ = -Math.sin(yawRad);
+      const normX = Math.sin(yawRad), normZ = Math.cos(yawRad);
+
+      for (let u = 0; u < unitCount; u++) {
+        const lightsInRow = 2 + (u % 3);
+        for (let k = 0; k < lightsInRow; k++) {
+          const col = ledPalette[(u + k + seed) % ledPalette.length];
+          const lc = makeCanvas(24, 24);
+          drawGlow(lc.ctx, 12, 12, 10, col);
+          const lxLocal = 0.08 + k * 0.065;
+          const lyLocal = (0.42 - u * 0.098) * worldH;
+          const lPos = {
+            x: pos.x + rightX * lxLocal + normX * 0.015,
+            y: pos.y + lyLocal,
+            z: pos.z + rightZ * lxLocal + normZ * 0.015,
+          };
+          const lRes = addPaperSurface(lc.canvas, 0.052, 0.052, lPos, { y: rotY }, true);
+          rackLedMeshes.push({
+            mesh: lRes.mesh,
+            speed: 1.8 + rand.range(0, 6.2),
+            phase: rand.range(0, Math.PI * 2),
+            alwaysDim: rand.next() < 0.28,
+          });
+        }
+      }
+    }
+
+    // 左后角与右后角高大路由服务器机柜
+    addServerRack(711, 0.88, 1.98, { x: -2.18, y: 1.0, z: -1.96 }, 26);
+    addServerRack(712, 0.92, 2.04, { x: 2.18, y: 1.03, z: -1.88 }, -28);
+
+    // 液冷散热塔与水冷循环管（右中侧 + 左后侧辅助冷排）
+    function addLiquidCooler(seed, worldW, worldH, pos, rotY) {
+      const W = 220, H = 340;
+      const { canvas, ctx } = makeCanvas(W, H);
+      const rand = new SeededRand(seed);
+      // 底部泵箱与散热冷排
+      drawInkRect(ctx, 18, 180, 184, 146, "#1c1f26", rand, { jitter: 2.4, inkW: 2.8 });
+      // 双散热风扇孔
+      for (const fx of [66, 152]) {
+        ctx.fillStyle = "#0e1014";
+        ctx.beginPath(); ctx.arc(fx, 252, 34, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = PAL.inkBlack; ctx.lineWidth = 3; ctx.stroke();
+        ctx.strokeStyle = "#343b47"; ctx.lineWidth = 2;
+        for (let b = 0; b < 5; b++) {
+          const a = (b * Math.PI * 2) / 5 + 0.3;
+          ctx.beginPath(); ctx.moveTo(fx, 252); ctx.lineTo(fx + Math.cos(a) * 28, 252 + Math.sin(a) * 28); ctx.stroke();
+        }
+      }
+      // 双圆柱透明水冷液储液罐（微弱冷青色冷却液）
+      for (const rx of [44, 126]) {
+        drawInkRect(ctx, rx, 28, 50, 152, "#15252e", rand, { jitter: 1.6, inkW: 2.4 });
+        // 液面填充
+        ctx.fillStyle = "rgba(86, 198, 214, 0.42)";
+        ctx.fillRect(rx + 5, 58, 40, 116);
+        drawGlow(ctx, rx + 25, 112, 36, "rgba(117, 220, 240, 0.28)");
+        // 玻璃刻度线与高光
+        ctx.strokeStyle = "rgba(210, 238, 245, 0.35)";
+        ctx.lineWidth = 1.3;
+        for (let t = 0; t < 5; t++) {
+          ctx.beginPath(); ctx.moveTo(rx + 8, 68 + t * 22); ctx.lineTo(rx + 20, 68 + t * 22); ctx.stroke();
+        }
+        // 顶盖
+        drawInkRect(ctx, rx - 3, 18, 56, 16, "#2c2f38", rand, { jitter: 1.0, inkW: 1.8 });
+      }
+      // 粗水冷软管弯折连接
+      ctx.strokeStyle = "#111820"; ctx.lineWidth = 9; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(68, 24); ctx.bezierCurveTo(68, -4, 150, -4, 150, 24); ctx.stroke();
+      ctx.strokeStyle = "rgba(92, 202, 222, 0.55)"; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(68, 24); ctx.bezierCurveTo(68, -4, 150, -4, 150, 24); ctx.stroke();
+      // 侧面拖出的循环软管
+      ctx.strokeStyle = "#10161d"; ctx.lineWidth = 8;
+      ctx.beginPath(); ctx.moveTo(18, 215); ctx.bezierCurveTo(-12, 220, -14, 305, 22, 326); ctx.stroke();
+      ctx.strokeStyle = "rgba(92, 202, 222, 0.42)"; ctx.lineWidth = 3.2;
+      ctx.beginPath(); ctx.moveTo(18, 215); ctx.bezierCurveTo(-12, 220, -14, 305, 22, 326); ctx.stroke();
+
+      addPaperSurface(canvas, worldW, worldH, pos, { y: rotY }, true);
+
+      // 动态上升气泡微光点
+      const yawRad = (rotY * Math.PI) / 180;
+      const normX = Math.sin(yawRad), normZ = Math.cos(yawRad);
+      for (let b = 0; b < 3; b++) {
+        const bc = makeCanvas(18, 18);
+        drawGlow(bc.ctx, 9, 9, 8, "rgba(140, 236, 250, 0.72)");
+        const bRes = addPaperSurface(bc.canvas, 0.026, 0.026, {
+          x: pos.x + (b - 1) * 0.08 + normX * 0.02,
+          y: pos.y + 0.05,
+          z: pos.z + normZ * 0.02,
+        }, { y: rotY }, true);
+        coolantBubbleMeshes.push({
+          mesh: bRes.mesh,
+          baseY: pos.y - 0.02,
+          spanY: worldH * 0.34,
+          phase: b * 2.1 + seed,
+        });
+      }
+    }
+
+    addLiquidCooler(721, 0.58, 0.96, { x: 1.88, y: 0.49, z: -1.24 }, -36);
+    addLiquidCooler(722, 0.44, 0.7, { x: -1.82, y: 0.36, z: -1.52 }, 32);
+
+    // 最右侧高大工业级机柜液冷降温机组 + 直连机柜的冷却循环管路（填补画面最右侧空旷区域）
+    {
+      const W = 320, H = 620;
+      const { canvas, ctx } = makeCanvas(W, H);
+      const rand = new SeededRand(778);
+
+      // 整机工业钢架外框（饥荒粗墨线 + 交叉排线暗部）
+      drawInkRect(ctx, 16, 18, W - 32, H - 32, "#171a20", rand, { jitter: 3.0, inkW: 3.4 });
+      drawCrossHatch(ctx, 20, 22, 34, H - 40, rand, { spacing: 9, color: "rgba(6,8,10,0.72)" });
+
+      // 顶部：双高柱透明液冷储液罐 + 压力表 + 阀门总成
+      drawInkRect(ctx, 28, 30, W - 56, 238, "#11151b", rand, { jitter: 1.8, inkW: 2.2 });
+      for (const rx of [52, 178]) {
+        // 玻璃柱外框
+        drawInkRect(ctx, rx, 56, 86, 196, "#13222b", rand, { jitter: 1.6, inkW: 2.6 });
+        // 低饱和冷青色冷却液液柱（贴合极暗模式，不刺眼）
+        ctx.fillStyle = "rgba(68, 176, 196, 0.34)";
+        ctx.fillRect(rx + 6, 88, 74, 156);
+        drawGlow(ctx, rx + 43, 164, 52, "rgba(96, 206, 224, 0.24)");
+        // 液面波纹线与刻度
+        ctx.strokeStyle = "rgba(155, 226, 238, 0.45)";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(rx + 6, 88); ctx.lineTo(rx + 80, 88); ctx.stroke();
+        ctx.strokeStyle = "rgba(185, 224, 232, 0.28)";
+        ctx.lineWidth = 1.2;
+        for (let t = 0; t < 7; t++) {
+          ctx.beginPath(); ctx.moveTo(rx + 10, 104 + t * 20); ctx.lineTo(rx + 28, 104 + t * 20); ctx.stroke();
+        }
+        // 上下金属法兰盖
+        drawInkRect(ctx, rx - 4, 42, 94, 18, "#2a2f38", rand, { jitter: 1.2, inkW: 2.0 });
+        drawInkRect(ctx, rx - 4, 246, 94, 16, "#2a2f38", rand, { jitter: 1.2, inkW: 2.0 });
+      }
+      // 中间压力表与温控小屏
+      ctx.fillStyle = "#12171d";
+      ctx.beginPath(); ctx.arc(158, 118, 18, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = PAL.inkBlack; ctx.lineWidth = 2.6; ctx.stroke();
+      ctx.strokeStyle = "#75dcf0"; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(158, 118); ctx.lineTo(169, 108); ctx.stroke();
+
+      drawInkRect(ctx, 138, 158, 40, 22, "#0c1319", rand, { jitter: 0.8, inkW: 1.4, doubleStroke: false });
+      ctx.fillStyle = "#72deb0"; ctx.font = "bold 9px monospace"; ctx.textAlign = "center";
+      ctx.fillText("18.4C", 158, 172);
+
+      // 中部：三联大型机柜排风冷排（3 组带叶片的大风扇格栅）
+      drawInkRect(ctx, 28, 280, W - 56, 206, "#191c23", rand, { jitter: 2.0, inkW: 2.4 });
+      for (let f = 0; f < 2; f++) {
+        const fx = 96 + f * 126;
+        const fy = 342;
+        ctx.fillStyle = "#0d1014";
+        ctx.beginPath(); ctx.arc(fx, fy, 46, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = PAL.inkBlack; ctx.lineWidth = 3.2; ctx.stroke();
+        ctx.strokeStyle = "#313946"; ctx.lineWidth = 2.4;
+        for (let b = 0; b < 6; b++) {
+          const a = (b * Math.PI * 2) / 6 + 0.25;
+          ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx + Math.cos(a) * 38, fy + Math.sin(a) * 38); ctx.stroke();
+        }
+        ctx.fillStyle = "#222730";
+        ctx.beginPath(); ctx.arc(fx, fy, 11, 0, Math.PI * 2); ctx.fill();
+      }
+      // 下排横向散热鳍片格栅
+      for (let g = 0; g < 6; g++) {
+        ctx.strokeStyle = "#0b0d10"; ctx.lineWidth = 3.2;
+        ctx.beginPath(); ctx.moveTo(42, 412 + g * 11); ctx.lineTo(W - 42, 412 + g * 11); ctx.stroke();
+      }
+
+      // 底部：工业循环压缩泵箱与分液歧管
+      drawInkRect(ctx, 28, 496, W - 56, 98, "#1c1f26", rand, { jitter: 2.2, inkW: 2.6 });
+      drawCrossHatch(ctx, 36, 504, W - 72, 82, rand, { spacing: 10, color: "rgba(8,9,12,0.55)" });
+      // 歧管接口与指示灯
+      for (let v = 0; v < 4; v++) {
+        drawInkRect(ctx, 50 + v * 58, 520, 32, 44, "#282e38", rand, { jitter: 1.0, inkW: 1.6, doubleStroke: false });
+      }
+      ctx.fillStyle = "#72deb0"; ctx.beginPath(); ctx.arc(W - 48, 522, 4.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#75dcf0"; ctx.beginPath(); ctx.arc(W - 48, 540, 4.5, 0, Math.PI * 2); ctx.fill();
+
+      addPaperSurface(canvas, 1.06, 2.12, { x: 2.62, y: 1.07, z: -1.04 }, { y: -56 }, true);
+
+      // 为右侧高柱液冷塔添加上升冷却液气泡与运行灯
+      const towerYaw = (-56 * Math.PI) / 180;
+      const tNormX = Math.sin(towerYaw), tNormZ = Math.cos(towerYaw);
+      const tRightX = Math.cos(towerYaw), tRightZ = -Math.sin(towerYaw);
+      for (let b = 0; b < 5; b++) {
+        const bc = makeCanvas(20, 20);
+        drawGlow(bc.ctx, 10, 10, 9, "rgba(130, 232, 246, 0.72)");
+        const sideOff = (b % 2 === 0 ? -0.2 : 0.2);
+        const bRes = addPaperSurface(bc.canvas, 0.032, 0.032, {
+          x: 2.62 + tRightX * sideOff + tNormX * 0.03,
+          y: 1.32,
+          z: -1.04 + tRightZ * sideOff + tNormZ * 0.03,
+        }, { y: -56 }, true);
+        coolantBubbleMeshes.push({
+          mesh: bRes.mesh,
+          baseY: 1.24,
+          spanY: 0.62,
+          phase: b * 1.37 + 0.5,
+        });
+      }
+      // 液冷机组运行闪烁灯
+      for (let k = 0; k < 2; k++) {
+        const lc = makeCanvas(24, 24);
+        drawGlow(lc.ctx, 12, 12, 10, k === 0 ? "#72deb0" : "#75dcf0");
+        const lRes = addPaperSurface(lc.canvas, 0.052, 0.052, {
+          x: 2.62 + tRightX * 0.34 + tNormX * 0.03,
+          y: 0.38 - k * 0.08,
+          z: -1.04 + tRightZ * 0.34 + tNormZ * 0.03,
+        }, { y: -56 }, true);
+        rackLedMeshes.push({ mesh: lRes.mesh, speed: 2.4 + k * 1.8, phase: k * 1.5, alwaysDim: false });
+      }
+    }
+
+    // 连接右侧机柜与高大液冷塔的粗冷却循环管路（供液管 + 回液管 + 卡箍）
+    {
+      const W = 280, H = 360;
+      const { canvas, ctx } = makeCanvas(W, H);
+      ctx.lineCap = "round";
+      const pipes = [
+        { y1: 62, y2: 76, cy: 118, col: "rgba(78, 194, 214, 0.45)" },
+        { y1: 112, y2: 128, cy: 170, col: "rgba(110, 152, 224, 0.38)" },
+        { y1: 218, y2: 242, cy: 292, col: "rgba(78, 194, 214, 0.42)" },
+        { y1: 268, y2: 296, cy: 336, col: "rgba(96, 138, 210, 0.36)" },
+      ];
+      for (const p of pipes) {
+        ctx.strokeStyle = "#0c1015"; ctx.lineWidth = 14;
+        ctx.beginPath(); ctx.moveTo(8, p.y1); ctx.bezierCurveTo(95, p.cy, 185, p.cy + 8, W - 8, p.y2); ctx.stroke();
+        ctx.strokeStyle = p.col; ctx.lineWidth = 6.5;
+        ctx.beginPath(); ctx.moveTo(8, p.y1); ctx.bezierCurveTo(95, p.cy, 185, p.cy + 8, W - 8, p.y2); ctx.stroke();
+      }
+      addPaperSurface(canvas, 0.92, 1.36, { x: 2.38, y: 1.24, z: -1.48 }, { y: -42 }, true);
+    }
+
+    // 废旧大屁股 CRT 显示器绘制工具（支持熄屏/微弱雪花屏）
+    function drawCrtUnit(ctx, x, y, w, h, rand, opts = {}) {
+      const lit = !!opts.lit;
+      // 粗厚老式 CRT 外壳 + 后部阴影
+      drawInkRect(ctx, x, y, w, h, "#252328", rand, { jitter: 2.2, skewTop: opts.skew || 0, inkW: 2.8 });
+      drawCrossHatch(ctx, x + 4, y + 4, 16, h - 8, rand, { spacing: 7, color: "rgba(8,7,10,0.6)" });
+      // 内凹显像管玻璃框
+      const padX = w * 0.11, padY = h * 0.12;
+      const sw = w - padX * 2, sh = h - padY * 2 - 14;
+      const glassFill = lit ? "#1d2a33" : "#111317";
+      drawInkRect(ctx, x + padX, y + padY, sw, sh, glassFill, rand, { jitter: 1.4, inkW: 2.2, doubleStroke: false });
+      if (lit) {
+        drawGlow(ctx, x + padX + sw * 0.5, y + padY + sh * 0.5, sw * 0.55, "rgba(117, 210, 232, 0.24)");
+        // 低亮度横扫描线
+        ctx.strokeStyle = "rgba(155, 224, 240, 0.14)";
+        ctx.lineWidth = 1;
+        for (let sy = y + padY + 4; sy < y + padY + sh - 4; sy += 5) {
+          ctx.beginPath(); ctx.moveTo(x + padX + 4, sy); ctx.lineTo(x + padX + sw - 4, sy); ctx.stroke();
+        }
+      } else {
+        // 熄屏显像管玻璃暗反光斜线
+        ctx.strokeStyle = "rgba(190, 198, 210, 0.08)";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(x + padX + 10, y + padY + sh * 0.38);
+        ctx.lineTo(x + padX + sw * 0.42, y + padY + 10);
+        ctx.stroke();
+      }
+      // 底部按钮与待机小灯
+      for (let k = 0; k < 3; k++) {
+        ctx.fillStyle = "#141316";
+        ctx.fillRect(x + w - 42 + k * 10, y + h - 16, 6, 6);
+      }
+      ctx.fillStyle = lit ? "#75dcf0" : (opts.standby ? "#a83846" : "#222026");
+      ctx.beginPath(); ctx.arc(x + 22, y + h - 13, 3, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // 左侧角落：多层堆叠的废旧大屁股 CRT 塔（2 台熄屏 + 1 台微亮雪花，附纠缠线缆）
+    {
+      const W = 320, H = 420;
+      const { canvas, ctx } = makeCanvas(W, H);
+      const rand = new SeededRand(731);
+      // 底层两台熄屏大屁股 CRT
+      drawCrtUnit(ctx, 18, 236, 168, 164, rand, { lit: false, standby: true, skew: -3 });
+      drawCrtUnit(ctx, 184, 272, 122, 128, rand, { lit: false, standby: false, skew: 4 });
+      // 中层微亮 CRT
+      drawCrtUnit(ctx, 36, 102, 154, 138, rand, { lit: true, skew: 3 });
+      // 顶层歪斜小监视器（熄屏）
+      drawCrtUnit(ctx, 192, 166, 108, 106, rand, { lit: false, standby: true, skew: -4 });
+      // 垂挂杂乱视频线
+      ctx.strokeStyle = "#0a080c"; ctx.lineWidth = 3.2; ctx.lineCap = "round";
+      for (let i = 0; i < 6; i++) {
+        const sx = 44 + i * 44;
+        ctx.beginPath();
+        ctx.moveTo(sx, 140 + (i % 2) * 80);
+        ctx.bezierCurveTo(sx - 25, 290, sx + 30, 340, sx + rand.range(-30, 30), 414);
+        ctx.stroke();
+      }
+      addPaperSurface(canvas, 1.02, 1.32, { x: -1.78, y: 0.66, z: -0.92 }, { y: 36 }, true);
+    }
+
+    // 右侧显眼位置：置物架 + 多台大屁股 CRT（其中一台上方稳稳摆放可操控的点亮笔记本！）
+    {
+      const W = 340, H = 380;
+      const { canvas, ctx } = makeCanvas(W, H);
+      const rand = new SeededRand(741);
+      // 底部工业铁架（呼应参考图左侧多层货架）
+      drawInkRect(ctx, 24, 210, 290, 160, "#1c1b20", rand, { jitter: 2.2, inkW: 2.6 });
+      drawInkRect(ctx, 32, 266, 274, 12, "#2b282e", rand, { jitter: 1.2, inkW: 1.6 });
+      drawInkRect(ctx, 32, 322, 274, 12, "#2b282e", rand, { jitter: 1.2, inkW: 1.6 });
+      // 架子里塞满老式主机、路由盒子与绕线
+      drawInkRect(ctx, 44, 224, 110, 38, "#292a32", rand, { jitter: 1.2, inkW: 1.6 });
+      drawInkRect(ctx, 174, 228, 118, 34, "#23252d", rand, { jitter: 1.2, inkW: 1.6 });
+      drawInkRect(ctx, 48, 282, 136, 36, "#1f2026", rand, { jitter: 1.2, inkW: 1.6 });
+      drawInkRect(ctx, 200, 286, 94, 32, "#2e2a28", rand, { jitter: 1.2, inkW: 1.6 });
+      // 右侧一台熄屏小 CRT 监视器
+      drawCrtUnit(ctx, 208, 108, 114, 106, rand, { lit: false, standby: true, skew: 3 });
+      // 左侧主大屁股 CRT（顶部承载可操控笔记本，屏幕微亮待机）
+      drawCrtUnit(ctx, 22, 42, 184, 172, rand, { lit: true, skew: -2 });
+      // 从 CRT 前面板垂下的信号线束
+      ctx.strokeStyle = "#0a080c"; ctx.lineWidth = 3.2; ctx.lineCap = "round";
+      for (let c = 0; c < 5; c++) {
+        ctx.beginPath();
+        ctx.moveTo(76 + c * 20, 198);
+        ctx.bezierCurveTo(64 + c * 18, 270, 112 + c * 14, 310, 96 + c * 24, 376);
+        ctx.stroke();
+      }
+      addPaperSurface(canvas, 1.04, 1.14, { x: 1.62, y: 0.58, z: -0.68 }, { y: -40 }, true);
+
+      // 主大屁股 CRT 上的微弱动态扫描雪花层
+      const st = makeCanvas(160, 116);
+      crtStaticCtx = st.ctx;
+      const stRes = addPaperSurface(st.canvas, 0.41, 0.30, { x: 1.47, y: 0.795, z: -0.785 }, { y: -40 }, true);
+      crtStaticTex = stRes.tex;
+    }
+
+    // 摆放在右侧大屁股 CRT 顶部的笔记本电脑底座（键盘托盘平面，与上方 LT-09 屏幕成开合角）
+    {
+      const W = 260, H = 160;
+      const { canvas, ctx } = makeCanvas(W, H);
+      const rand = new SeededRand(755);
+      drawInkRect(ctx, 10, 10, W - 20, H - 20, "#232227", rand, { jitter: 1.8, inkW: 2.6 });
+      drawInkRect(ctx, 24, 24, W - 48, 76, "#17171c", rand, { jitter: 1.2, inkW: 1.6 });
+      // 紧凑笔记本键盘微缩格
+      ctx.fillStyle = "#2d2c33";
+      for (let r = 0; r < 4; r++) {
+        for (let c = 0; c < 11; c++) {
+          ctx.fillRect(32 + c * 18, 30 + r * 16, 14, 12);
+        }
+      }
+      // 触控板
+      drawInkRect(ctx, 94, 110, 72, 32, "#1c1c22", rand, { jitter: 1.0, inkW: 1.4, doubleStroke: false });
+      addPaperSurface(canvas, 0.44, 0.27, { x: 1.52, y: 1.032, z: -0.74 }, { x: -86, y: -40 }, true);
+    }
+
+    // 墙壁与天花板边缘垂落的成束悬空线缆（两侧角落氛围强化）
+    for (const side of [-1, 1]) {
+      const W = 320, H = 260;
+      const { canvas, ctx } = makeCanvas(W, H);
+      const rand = new SeededRand(side < 0 ? 761 : 762);
+      ctx.lineCap = "round";
+      for (let i = 0; i < 9; i++) {
+        ctx.beginPath();
+        const sy = 14 + i * 16;
+        const droop = 70 + rand.range(20, 130);
+        ctx.moveTo(0, sy);
+        ctx.bezierCurveTo(W * 0.32, sy + droop, W * 0.68, sy + droop * 0.9, W, sy + rand.range(-10, 30));
+        ctx.strokeStyle = i % 3 === 0 ? "#242a34" : "#0b090d";
+        ctx.lineWidth = rand.range(2.2, 4.2);
+        ctx.stroke();
+      }
+      addPaperSurface(canvas, 1.8, 1.35, { x: side * 1.65, y: 2.28, z: -2.02 }, { y: side < 0 ? 14 : -14 }, true);
+    }
+
+    // 5k. 昏暗房间漂浮微尘粒子（增强空间景深感）
+    const dustGeo = new THREE.BufferGeometry();
+    const dustCount = 90;
+    const dustPos = new Float32Array(dustCount * 3);
+    const rand = new SeededRand(999);
+    for (let i = 0; i < dustCount; i++) {
+      dustPos[i * 3] = rand.range(-2.4, 2.4);
+      dustPos[i * 3 + 1] = rand.range(0.4, 2.6);
+      dustPos[i * 3 + 2] = rand.range(-2.2, 1.4);
+    }
+    dustGeo.setAttribute("position", new THREE.BufferAttribute(dustPos, 3));
+    const dustMat = new THREE.PointsMaterial({ color: 0xb8a678, size: 0.016, transparent: true, opacity: 0.28 });
+    const dustPoints = new THREE.Points(dustGeo, dustMat);
+    scene.add(dustPoints);
+    return dustPoints;
+  }
+
+  // =========================================================================
+  // 6. 构建全尺寸 104 键手绘机械键盘（含实时按键高亮反馈）
+  // =========================================================================
+  const keyboardCtrl = (() => {
+    const W = 576, H = 204;
+    const { canvas, ctx } = makeCanvas(W, H);
+    const keys = [];
+    const u = 21.5, gap = 2.6, rowH = 21.5;
+    const startX = 24, topY = 24;
+
+    const pushRow = (y, ox, defs) => {
+      let cx = ox;
+      for (const it of defs) {
+        const units = it.units || 1;
+        const kw = units * u + (units - 1) * gap;
+        keys.push({
+          label: it.l,
+          code: (it.c || it.l).toUpperCase(),
+          x: cx, y, w: kw, h: rowH,
+          mod: !!it.mod, accent: !!it.accent,
+        });
+        cx += kw + gap;
+      }
+    };
+
+    const navX = startX + (u + gap) * 15.35;
+    const numX = startX + (u + gap) * 18.7;
+
+    pushRow(topY, startX, [{ l: "ESC", c: "ESCAPE", accent: true }]);
+    pushRow(topY, startX + (u + gap) * 1.5, [{ l: "F1", mod: 1 }, { l: "F2", mod: 1 }, { l: "F3", mod: 1 }, { l: "F4", mod: 1 }]);
+    pushRow(topY, startX + (u + gap) * 6.0, [{ l: "F5", mod: 1 }, { l: "F6", mod: 1 }, { l: "F7", mod: 1 }, { l: "F8", mod: 1 }]);
+    pushRow(topY, startX + (u + gap) * 10.5, [{ l: "F9", mod: 1 }, { l: "F10", mod: 1 }, { l: "F11", mod: 1 }, { l: "F12", mod: 1 }]);
+    pushRow(topY, navX, [{ l: "PRT", mod: 1 }, { l: "SCR", mod: 1 }, { l: "PAU", mod: 1 }]);
+
+    const r1 = topY + (rowH + gap) * 1.35;
+    const r2 = r1 + (rowH + gap);
+    const r3 = r2 + (rowH + gap);
+    const r4 = r3 + (rowH + gap);
+    const r5 = r4 + (rowH + gap);
+
+    pushRow(r1, startX, [
+      { l: "`" }, { l: "1" }, { l: "2" }, { l: "3" }, { l: "4" }, { l: "5" }, { l: "6" },
+      { l: "7" }, { l: "8" }, { l: "9" }, { l: "0" }, { l: "-" }, { l: "=" },
+      { l: "BKSP", c: "BACKSPACE", units: 2.0, mod: 1 },
+    ]);
+    pushRow(r2, startX, [
+      { l: "TAB", units: 1.5, mod: 1 }, { l: "Q" }, { l: "W" }, { l: "E" }, { l: "R" }, { l: "T" },
+      { l: "Y" }, { l: "U" }, { l: "I" }, { l: "O" }, { l: "P" }, { l: "[" }, { l: "]" },
+      { l: "\\", units: 1.5, mod: 1 },
+    ]);
+    pushRow(r3, startX, [
+      { l: "CAPS", c: "CAPSLOCK", units: 1.75, mod: 1 }, { l: "A" }, { l: "S" }, { l: "D" },
+      { l: "F" }, { l: "G" }, { l: "H" }, { l: "J" }, { l: "K" }, { l: "L" }, { l: ";" }, { l: "'" },
+      { l: "ENTER", c: "ENTER", units: 2.25, accent: 1 },
+    ]);
+    pushRow(r4, startX, [
+      { l: "SHIFT", c: "SHIFT", units: 2.25, mod: 1 }, { l: "Z" }, { l: "X" }, { l: "C" }, { l: "V" },
+      { l: "B" }, { l: "N" }, { l: "M" }, { l: "," }, { l: "." }, { l: "/" },
+      { l: "SHIFT", c: "RSHIFT", units: 2.75, mod: 1 },
+    ]);
+    pushRow(r5, startX, [
+      { l: "CTRL", c: "CONTROL", units: 1.25, mod: 1 }, { l: "WIN", c: "META", units: 1.25, mod: 1 },
+      { l: "ALT", units: 1.25, mod: 1 }, { l: "SPACE", c: " ", units: 6.25 },
+      { l: "ALT", c: "RALT", units: 1.25, mod: 1 }, { l: "FN", units: 1.25, mod: 1 },
+      { l: "MENU", units: 1.25, mod: 1 }, { l: "CTRL", c: "RCTRL", units: 1.25, mod: 1 },
+    ]);
+
+    pushRow(r1, navX, [{ l: "INS", mod: 1 }, { l: "HM", mod: 1 }, { l: "PU", mod: 1 }]);
+    pushRow(r2, navX, [{ l: "DEL", mod: 1 }, { l: "END", mod: 1 }, { l: "PD", mod: 1 }]);
+    pushRow(r4, navX + (u + gap), [{ l: "↑", c: "ARROWUP", mod: 1 }]);
+    pushRow(r5, navX, [{ l: "←", c: "ARROWLEFT", mod: 1 }, { l: "↓", c: "ARROWDOWN", mod: 1 }, { l: "→", c: "ARROWRIGHT", mod: 1 }]);
+
+    pushRow(r1, numX, [{ l: "NUM", mod: 1 }, { l: "/", mod: 1 }, { l: "*", mod: 1 }, { l: "-", mod: 1 }]);
+    pushRow(r2, numX, [{ l: "7" }, { l: "8" }, { l: "9" }]);
+    pushRow(r3, numX, [{ l: "4" }, { l: "5" }, { l: "6" }]);
+    pushRow(r4, numX, [{ l: "1" }, { l: "2" }, { l: "3" }]);
+    pushRow(r5, numX, [{ l: "0", units: 2.0 }, { l: "." }]);
+
+    const numRightX = numX + (u + gap) * 3;
+    keys.push({ label: "+", code: "+", x: numRightX, y: r2, w: u, h: rowH * 2 + gap, mod: true });
+    keys.push({ label: "ENT", code: "KP_ENTER", x: numRightX, y: r4, w: u, h: rowH * 2 + gap, accent: true });
+
+    // 预绘静态键盘底图，按键高亮时叠加极快
+    const baseLayer = makeCanvas(W, H);
+    const bctx = baseLayer.ctx;
+    const rand = new SeededRand(808);
+    drawInkRect(bctx, 6, 8, W - 12, H - 12, PAL.kbEdge, rand, { jitter: 2.8, inkW: 3.0 });
+    drawInkRect(bctx, 11, 10, W - 22, H - 22, PAL.kbChassis, rand, { jitter: 2.2, inkW: 2.4 });
+    drawGlow(bctx, 240, 40, 130, "rgba(117, 220, 240, 0.16)");
+    drawGlow(bctx, 370, 40, 120, "rgba(160, 126, 245, 0.13)");
+
+    // 3 颗指示灯
+    bctx.fillStyle = PAL.glowCyan; bctx.beginPath(); bctx.arc(500, 34, 3.2, 0, Math.PI * 2); bctx.fill();
+    bctx.fillStyle = "#364a4f"; bctx.beginPath(); bctx.arc(514, 34, 3.2, 0, Math.PI * 2); bctx.fill();
+    bctx.beginPath(); bctx.arc(528, 34, 3.2, 0, Math.PI * 2); bctx.fill();
+
+    bctx.textAlign = "center";
+    bctx.textBaseline = "middle";
+    for (const k of keys) {
+      const fill = k.accent ? PAL.kbKeyAccent : k.mod ? PAL.kbKeyMod : PAL.kbKeyBase;
+      drawInkRect(bctx, k.x, k.y, k.w, k.h, fill, rand, { jitter: 0.85, inkW: 1.4, overhang: 0.8, doubleStroke: false });
+      bctx.fillStyle = PAL.kbLegend;
+      bctx.font = k.label.length > 2 ? "bold 7.5px monospace" : "bold 9.5px monospace";
+      bctx.fillText(k.label, k.x + k.w * 0.5, k.y + k.h * 0.5 + 0.5);
+    }
+    drawCrossHatch(bctx, 14, H - 16, W - 28, 10, rand, { spacing: 7 });
+
+    const flashes = new Map();
+    const lookup = new Map();
+    for (const k of keys) {
+      lookup.set(k.code, k);
+      lookup.set(k.label.toUpperCase(), k);
+    }
+
+    const res = addPaperSurface(canvas, 0.56, 0.2, { x: -0.04, y: 0.805, z: -0.94 }, { x: -76 }, true, true);
+
+    function redraw() {
+      ctx.clearRect(0, 0, W, H);
+      ctx.drawImage(baseLayer.canvas, 0, 0);
+      for (const [code, rem] of flashes.entries()) {
+        const k = lookup.get(code);
+        if (!k) continue;
+        const a = Math.min(1, rem / 0.18) * 0.78;
+        ctx.fillStyle = `rgba(124, 226, 242, ${a.toFixed(2)})`;
+        ctx.fillRect(k.x + 1, k.y + 1, k.w - 2, k.h - 2);
+        ctx.strokeStyle = PAL.glowCyan;
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(k.x + 1, k.y + 1, k.w - 2, k.h - 2);
+      }
+      res.tex.needsUpdate = true;
+    }
+    redraw();
+
+    return {
+      flash(key) {
+        const norm = key === " " ? " " : key.toUpperCase();
+        flashes.set(norm, 0.22);
+        redraw();
+      },
+      update(dt) {
+        if (flashes.size === 0) return;
+        for (const [c, rem] of flashes.entries()) {
+          if (rem - dt <= 0) flashes.delete(c);
+          else flashes.set(c, rem - dt);
+        }
+        redraw();
+      },
+    };
+  })();
+
+  // =========================================================================
+  // 7. 八台曲面显示器与独立可点击 2D 应用系统（对应 src/monitorSystem.ts）
+  // =========================================================================
+  let hoveredMonitorId = null;
+  let focusedMonitorId = null;
+  let inputBuffer = "";
+  let flickerEnabled = true;
+  let sanityValue = 84;
+  let activeArchiveIdx = 0;
+  let activeInboxIdx = 0;
+  let activeWaypointIdx = 0;
+  let cursorBlink = true;
+  let ambientClock = 0;
+
+  const terminalLines = [
+    "DORA-OS v1.10 [HAND-DRAWN KERNEL]",
+    "ROOM: DARK_ATELIER // 8-DISPLAY ARRAY OK",
+    "INPUT 'help' FOR COMMANDS OR CLICK CHIPS.",
+  ];
+  const taskItems = [
+    { label: "[x] 校准八台曲面显示器", done: true },
+    { label: "[x] 接入全尺寸 104 键机械键盘", done: true },
+    { label: "[ ] 整理角落堆放的古籍与杂物", done: false },
+    { label: "[ ] 在 M-01 终端执行 status 诊断", done: false },
+  ];
+  const archiveEntries = [
+    { title: "档案#01 昏暗工作室", body: "八屏环抱，冷青色光映照手绘墨线墙面。" },
+    { title: "档案#02 纸片法则", body: "所有物件皆以 2.5D 纸片立于三维景深之中。" },
+    { title: "档案#03 咖啡补给", body: "桌角紫色罐装咖啡：保持理智值不跌破 50。" },
+  ];
+  const inboxEntries = [
+    { from: "SYSTEM", body: "欢迎回到控制台，点击任意屏幕即可推进特写。" },
+    { from: "ARCHIVIST", body: "角落书堆里藏着旧版本图纸，记得翻看。" },
+    { from: "OPERATOR", body: "试试在指令行输入 light glow 或 sanity。" },
+  ];
+  const waypoints = [
+    { name: "DESK-CORE", x: 205, y: 126 },
+    { name: "BOOK-PILE-L", x: 112, y: 170 },
+    { name: "SPEAKER-R", x: 326, y: 158 },
+  ];
+
+  const toastEl = document.getElementById("toast");
+  let toastTimer = null;
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2300);
+  }
+
+  function pushTerm(line) {
+    terminalLines.push(line);
+    while (terminalLines.length > 7) terminalLines.shift();
+  }
+
+  const monitorRuntimes = [];
+  const monitorMeshes = [];
+
+  function redrawAllMonitors() {
+    for (const rt of monitorRuntimes) rt.redraw();
+  }
+
+  let ambientMode = "dim";
+  function setAmbientLevel(level) {
+    ambientMode = level === "glow" ? "glow" : "dim";
+    if (!backWallGlowMesh) return;
+    if (ambientMode === "dim") {
+      backWallGlowMesh.material.opacity = 0.34;
+      scene.fog.density = 0.21;
+    } else {
+      backWallGlowMesh.material.opacity = 0.56;
+      scene.fog.density = 0.165;
+    }
+  }
+
+  function executeCommand(raw) {
+    const cmdStr = (raw !== undefined ? raw : inputBuffer).trim();
+    if (raw === undefined) inputBuffer = "";
+    document.getElementById("cmd-input").value = inputBuffer;
+    if (!cmdStr) return;
+
+    playUiBeep(720, 0.055);
+    pushTerm("> " + cmdStr);
+    const parts = cmdStr.split(/\s+/);
+    const cmd = parts[0].toLowerCase();
+    const arg = (parts[1] || "").toLowerCase();
+
+    if (cmd === "help") {
+      pushTerm("CMDS: help | status | open 1-8 | light dim/glow | sanity | clear | exit");
+      showToast("已列出全部可用指令");
+    } else if (cmd === "status") {
+      pushTerm(`MONITORS: 8 ONLINE | SANITY: ${sanityValue}% | KB: 104-KEY OK`);
+      taskItems[3].done = true;
+      taskItems[3].label = "[x] 在 M-01 终端执行 status 诊断";
+      showToast("系统诊断完成");
+    } else if (cmd === "clear") {
+      terminalLines.length = 0;
+      pushTerm("TERMINAL BUFFER CLEARED.");
+      showToast("已清空终端输出");
+    } else if (cmd === "open" || cmd === "focus") {
+      const idx = parseInt(arg, 10) - 1;
+      if (!isNaN(idx) && idx >= 0 && idx < MONITOR_SPECS.length) {
+        pushTerm(`SWITCHING CAMERA -> ${MONITOR_SPECS[idx].code}`);
+        camCtrl.focusMonitor(MONITOR_SPECS[idx]);
+        showToast(`已切换至 ${MONITOR_SPECS[idx].code}`);
+      } else {
+        pushTerm("ERR: USE 'open 1' TO 'open 8'");
+        showToast("屏幕编号需为 1 ~ 8");
+      }
+    } else if (cmd === "light") {
+      if (arg === "dim" || arg === "glow") {
+        setAmbientLevel(arg);
+        pushTerm(`ROOM AMBIENCE -> ${arg.toUpperCase()}`);
+        showToast(arg === "dim" ? "已切换为极暗模式" : "已切换为微光模式");
+      } else {
+        pushTerm("USAGE: light dim | glow");
+      }
+    } else if (cmd === "flicker") {
+      flickerEnabled = !flickerEnabled;
+      pushTerm(`CRT FLICKER -> ${flickerEnabled ? "ON" : "OFF"}`);
+      showToast(flickerEnabled ? "已开启 CRT 微闪" : "已关闭 CRT 微闪");
+    } else if (cmd === "sanity") {
+      sanityValue = Math.min(100, sanityValue + 8);
+      pushTerm(`COFFEE SIPPED -> SANITY ${sanityValue}%`);
+      showToast(`理智值恢复至 ${sanityValue}%`);
+    } else if (cmd === "exit" || cmd === "back") {
+      pushTerm("RETURNING TO DESK VIEW...");
+      camCtrl.unfocusToSeated();
+      showToast("已退回桌前视野");
+    } else {
+      pushTerm(`EXEC '${cmdStr}' -> OK [SIGNAL ACK]`);
+      showToast(`已执行指令：${cmdStr}`);
+    }
+    redrawAllMonitors();
+  }
+
+  for (const spec of MONITOR_SPECS) {
+    const W = spec.pxW, H = spec.pxH;
+    const DPR = 2; // 2x 内部高分绘制，确保屏内中英文字符清晰锐利
+    const { canvas, ctx } = makeCanvas(W * DPR, H * DPR);
+    ctx.scale(DPR, DPR);
+    const frameLayer = makeCanvas(W * DPR, H * DPR);
+    const fctx = frameLayer.ctx;
+    fctx.scale(DPR, DPR);
+    const rand = new SeededRand(900 + spec.id * 17);
+
+    // 预绘手绘饥荒厚边框
+    drawInkRect(fctx, 3, 3, W - 6, H - 6, PAL.bezelDark, rand, { jitter: 3.0, inkW: 3.4 });
+    drawInkRect(fctx, 13, 12, W - 26, H - 30, PAL.bezelInner, rand, { jitter: 1.6, inkW: 2.0 });
+    drawCrossHatch(fctx, 6, 12, 14, H - 28, rand, { spacing: 7 });
+    fctx.fillStyle = spec.accent;
+    fctx.beginPath(); fctx.arc(W - 22, H - 11, 4, 0, Math.PI * 2); fctx.fill();
+
+    const clickZones = [];
+    const surf = addPaperSurface(canvas, spec.worldW, spec.worldH,
+      { x: spec.x, y: spec.y, z: spec.z },
+      { x: spec.angleX, y: spec.angleY }, true, true);
+    surf.mesh.userData.monitorId = spec.id;
+    monitorMeshes.push(surf.mesh);
+
+    const addBtn = (x, y, w, h, label, fill, onClick) => {
+      drawInkRect(ctx, x, y, w, h, fill, new SeededRand(spec.id * 31 + x + y), {
+        jitter: 1.0, inkW: 1.5, doubleStroke: false,
+      });
+      ctx.fillStyle = PAL.textMain;
+      ctx.font = "12px monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, x + w * 0.5, y + h * 0.5 + 1);
+      clickZones.push({ x, y, w, h, onClick });
+    };
+
+    const redraw = () => {
+      clickZones.length = 0;
+      ctx.clearRect(0, 0, W, H);
+      ctx.drawImage(frameLayer.canvas, 0, 0, W, H);
+
+      const sx = 16, sy = 15, sw = W - 32, sh = H - 36;
+      ctx.fillStyle = PAL.screenBg;
+      ctx.fillRect(sx, sy, sw, sh);
+      drawGlow(ctx, W * 0.5, H * 0.48, sw * 0.45, spec.accent + "24");
+
+      // 悬停或聚焦发光高亮边框
+      const isFocused = focusedMonitorId === spec.id;
+      const isHovered = hoveredMonitorId === spec.id;
+      if (isFocused || isHovered) {
+        ctx.strokeStyle = isFocused ? spec.accent : "rgba(117,220,240,0.72)";
+        ctx.lineWidth = isFocused ? 3.2 : 2.0;
+        ctx.strokeRect(sx + 1, sy + 1, sw - 2, sh - 2);
+      }
+
+      // 顶部栏
+      ctx.fillStyle = PAL.screenPanel;
+      ctx.fillRect(sx, sy, sw, 28);
+      ctx.fillStyle = spec.accent;
+      ctx.font = "bold 13px monospace";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`${spec.code}  ${spec.title}`, sx + 10, sy + 14);
+      ctx.fillStyle = isFocused ? PAL.glowCyan : PAL.textMuted;
+      ctx.font = "11px monospace";
+      ctx.textAlign = "right";
+      ctx.fillText(isFocused ? "[ACTIVE]" : "[IDLE]", sx + sw - 10, sy + 14);
+
+      if (spec.app === "terminal" || spec.app === "console") {
+        ctx.textAlign = "left";
+        ctx.font = "11.5px monospace";
+        for (let i = 0; i < terminalLines.length; i++) {
+          const line = terminalLines[i];
+          ctx.fillStyle = line.startsWith(">") ? spec.accent : PAL.textMain;
+          ctx.fillText(line.slice(0, 48), sx + 12, sy + 46 + i * 20);
+        }
+        // 指令输入框
+        ctx.fillStyle = "#0b1017";
+        ctx.fillRect(sx + 10, sy + sh - 66, sw - 20, 26);
+        ctx.strokeStyle = isFocused ? PAL.glowCyan : "#2e3c4f";
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(sx + 10, sy + sh - 66, sw - 20, 26);
+        ctx.fillStyle = PAL.glowCyan;
+        ctx.font = "12px monospace";
+        ctx.fillText(`> ${inputBuffer}${isFocused && cursorBlink ? "_" : ""}`.slice(-42), sx + 18, sy + sh - 53);
+
+        addBtn(sx + 10, sy + sh - 33, 84, 24, "help", PAL.screenPanel, () => executeCommand("help"));
+        addBtn(sx + 102, sy + sh - 33, 88, 24, "status", PAL.screenPanel, () => executeCommand("status"));
+        addBtn(sx + 198, sy + sh - 33, 94, 24, "coffee+", PAL.bookBurgundy, () => executeCommand("sanity"));
+        addBtn(sx + 300, sy + sh - 33, 96, 24, "clear", PAL.screenPanel, () => executeCommand("clear"));
+      } else if (spec.app === "archive") {
+        const entry = archiveEntries[activeArchiveIdx];
+        ctx.textAlign = "center";
+        ctx.fillStyle = spec.accent; ctx.font = "bold 16px monospace";
+        ctx.fillText(entry.title, W * 0.5, sy + 72);
+        ctx.fillStyle = PAL.textMain; ctx.font = "12.5px monospace";
+        ctx.fillText(entry.body, W * 0.5, sy + 114);
+        addBtn(sx + 28, sy + sh - 52, 104, 30, "档案 01", activeArchiveIdx === 0 ? PAL.bookPlum : PAL.screenPanel, () => {
+          activeArchiveIdx = 0; playUiBeep(580); showToast("已打开档案 #01"); redrawAllMonitors();
+        });
+        addBtn(sx + 150, sy + sh - 52, 104, 30, "档案 02", activeArchiveIdx === 1 ? PAL.bookPlum : PAL.screenPanel, () => {
+          activeArchiveIdx = 1; playUiBeep(620); showToast("已打开档案 #02"); redrawAllMonitors();
+        });
+        addBtn(sx + 272, sy + sh - 52, 104, 30, "档案 03", activeArchiveIdx === 2 ? PAL.bookPlum : PAL.screenPanel, () => {
+          activeArchiveIdx = 2; playUiBeep(660); showToast("已打开档案 #03"); redrawAllMonitors();
+        });
+      } else if (spec.app === "map") {
+        const cx = W * 0.5, cy = sy + 112;
+        ctx.strokeStyle = "rgba(114,222,176,0.28)"; ctx.lineWidth = 1.2;
+        for (const r of [28, 56, 82]) { ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke(); }
+        ctx.beginPath(); ctx.moveTo(cx - 120, cy); ctx.lineTo(cx + 120, cy); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx, cy - 82); ctx.lineTo(cx, cy + 82); ctx.stroke();
+        for (let i = 0; i < waypoints.length; i++) {
+          const wp = waypoints[i], sel = i === activeWaypointIdx;
+          ctx.fillStyle = sel ? PAL.glowAmber : PAL.glowMint;
+          ctx.beginPath(); ctx.arc(wp.x, wp.y, sel ? 7 : 5, 0, Math.PI * 2); ctx.fill();
+          addBtn(sx + 18 + i * 126, sy + sh - 40, 116, 26, wp.name, sel ? PAL.bookOlive : PAL.screenPanel, () => {
+            activeWaypointIdx = i; playUiBeep(700); showToast(`雷达锁定：${wp.name}`); redrawAllMonitors();
+          });
+        }
+      } else if (spec.app === "sanity") {
+        ctx.textAlign = "center";
+        ctx.fillStyle = PAL.glowAmber; ctx.font = "bold 18px monospace";
+        ctx.fillText(`SANITY INDEX : ${sanityValue}%`, W * 0.5, sy + 64);
+        ctx.strokeStyle = PAL.glowAmber; ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        for (let i = 0; i <= 20; i++) {
+          const px = sx + 30 + i * 17.5;
+          const py = sy + 128 + Math.sin(ambientClock * 3.5 + i * 0.8) * ((100 - sanityValue + 16) * 0.45);
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        addBtn(sx + 38, sy + sh - 46, 152, 30, "喝一口咖啡 (+8%)", PAL.bookBurgundy, () => executeCommand("sanity"));
+        addBtn(sx + 214, sy + sh - 46, 152, 30, "压力测试 (-6%)", PAL.screenPanel, () => {
+          sanityValue = Math.max(20, sanityValue - 6); playUiBeep(380); showToast(`理智值降至 ${sanityValue}%`); redrawAllMonitors();
+        });
+      } else if (spec.app === "inbox") {
+        const mail = inboxEntries[activeInboxIdx];
+        ctx.textAlign = "center";
+        ctx.fillStyle = spec.accent; ctx.font = "bold 14px monospace";
+        ctx.fillText(`FROM: ${mail.from}`, W * 0.5, sy + 72);
+        ctx.fillStyle = PAL.textMain; ctx.font = "12.5px monospace";
+        ctx.fillText(mail.body, W * 0.5, sy + 114);
+        addBtn(sx + 60, sy + sh - 50, 122, 30, "< 上一封", PAL.screenPanel, () => {
+          activeInboxIdx = (activeInboxIdx + inboxEntries.length - 1) % inboxEntries.length;
+          playUiBeep(560); redrawAllMonitors();
+        });
+        addBtn(sx + 220, sy + sh - 50, 122, 30, "下一封 >", PAL.screenPanel, () => {
+          activeInboxIdx = (activeInboxIdx + 1) % inboxEntries.length;
+          playUiBeep(640); redrawAllMonitors();
+        });
+      } else if (spec.app === "tasks") {
+        for (let i = 0; i < taskItems.length; i++) {
+          const item = taskItems[i];
+          addBtn(sx + 22, sy + 44 + i * 44, sw - 44, 32, item.label, item.done ? PAL.bookOlive : PAL.screenPanel, () => {
+            item.done = !item.done;
+            item.label = (item.done ? "[x] " : "[ ] ") + item.label.slice(4);
+            playUiBeep(item.done ? 780 : 480);
+            showToast(`任务已${item.done ? "勾选" : "取消"}`);
+            redrawAllMonitors();
+          });
+        }
+      } else if (spec.app === "audio") {
+        ctx.textAlign = "center";
+        ctx.fillStyle = spec.accent; ctx.font = "bold 14px monospace";
+        ctx.fillText("ROOM AMBIENCE & CRT SIGNAL", W * 0.5, sy + 64);
+        addBtn(sx + 56, sy + 98, 136, 32, "极暗模式", ambientMode === "dim" ? PAL.bookPlum : PAL.screenPanel, () => executeCommand("light dim"));
+        addBtn(sx + 216, sy + 98, 136, 32, "保留微光", ambientMode === "glow" ? PAL.bookPlum : PAL.screenPanel, () => executeCommand("light glow"));
+        addBtn(sx + 110, sy + 162, 188, 32, `CRT 微闪: ${flickerEnabled ? "开" : "关"}`, PAL.screenPanel, () => executeCommand("flicker"));
+      } else if (spec.app === "laptop") {
+        // 摆在右侧大屁股 CRT 上的点亮可操控笔记本界面（可直控机柜、液冷泵与 CRT 雪花，并支持指令输入）
+        ctx.textAlign = "left";
+        ctx.fillStyle = PAL.textMain;
+        ctx.font = "11px monospace";
+        ctx.fillText(`RACK STATUS : ${rackOverdrive ? "OVERDRIVE [HIGH BLINK]" : "NOMINAL [PULSE]"}`, sx + 12, sy + 44);
+        ctx.fillText(`LIQUID PUMP : ${coolingPumpFast ? "TURBO FLOW 4200 RPM" : "SILENT 1800 RPM"}`, sx + 12, sy + 64);
+        ctx.fillText(`CRT PEDESTAL: ${crtStaticOn ? "LOW-GLOW SCANLINE" : "POWERED OFF"}`, sx + 12, sy + 84);
+
+        addBtn(sx + 12, sy + 100, 114, 28, rackOverdrive ? "机柜: 高频" : "机柜: 常态", rackOverdrive ? PAL.bookBurgundy : PAL.screenPanel, () => {
+          rackOverdrive = !rackOverdrive;
+          playUiBeep(rackOverdrive ? 760 : 520);
+          showToast(rackOverdrive ? "机柜指示灯切换为高频负载闪烁" : "机柜恢复常态运行");
+          redrawAllMonitors();
+        });
+        addBtn(sx + 132, sy + 100, 114, 28, coolingPumpFast ? "液冷: 强排" : "液冷: 静音", coolingPumpFast ? PAL.bookOlive : PAL.screenPanel, () => {
+          coolingPumpFast = !coolingPumpFast;
+          playUiBeep(coolingPumpFast ? 680 : 480);
+          showToast(coolingPumpFast ? "液冷循环泵切换为强排模式" : "液冷循环泵切换为静音模式");
+          redrawAllMonitors();
+        });
+        addBtn(sx + 252, sy + 100, 106, 28, crtStaticOn ? "CRT: 微亮" : "CRT: 熄屏", crtStaticOn ? PAL.bookPlum : PAL.screenPanel, () => {
+          crtStaticOn = !crtStaticOn;
+          playUiBeep(440);
+          showToast(crtStaticOn ? "下方大屁股 CRT 恢复微光扫描" : "下方大屁股 CRT 已熄屏");
+          redrawAllMonitors();
+        });
+
+        // 笔记本内置命令行
+        ctx.fillStyle = "#0b1017";
+        ctx.fillRect(sx + 10, sy + sh - 56, sw - 20, 24);
+        ctx.strokeStyle = isFocused ? PAL.glowCyan : "#2e3c4f";
+        ctx.lineWidth = 1.3;
+        ctx.strokeRect(sx + 10, sy + sh - 56, sw - 20, 24);
+        ctx.fillStyle = PAL.glowCyan;
+        ctx.font = "11.5px monospace";
+        ctx.fillText(`laptop$ ${inputBuffer}${isFocused && cursorBlink ? "_" : ""}`.slice(-40), sx + 16, sy + sh - 44);
+        addBtn(sx + 10, sy + sh - 27, 110, 22, "diag 机柜诊断", PAL.screenPanel, () => executeCommand("status"));
+        addBtn(sx + 128, sy + sh - 27, 112, 22, "light 切换微光", PAL.screenPanel, () => executeCommand(ambientMode === "dim" ? "light glow" : "light dim"));
+        addBtn(sx + 248, sy + sh - 27, 110, 22, "exit 退回桌前", PAL.bookBurgundy, () => executeCommand("exit"));
+      }
+
+      surf.tex.needsUpdate = true;
+    };
+
+    redraw();
+    monitorRuntimes.push({
+      spec,
+      mesh: surf.mesh,
+      redraw,
+      clickUV(u, v) {
+        const px = u * W;
+        const py = (1 - v) * H;
+        for (const z of clickZones) {
+          if (px >= z.x && px <= z.x + z.w && py >= z.y && py <= z.y + z.h) {
+            z.onClick();
+            return true;
+          }
+        }
+        return false;
+      },
+    });
+  }
+
+  // =========================================================================
+  // 8. 镜头状态机（主菜单 -> 走过去坐下含脚步起伏 -> 桌面视差 -> 单屏特写）
+  // =========================================================================
+  const PRESETS = {
+    menuPos: new THREE.Vector3(-1.72, 1.56, 1.42),
+    menuTarget: new THREE.Vector3(0.08, 1.18, -1.28),
+    walkMidPos: new THREE.Vector3(-0.42, 1.62, 0.56),
+    walkMidTarget: new THREE.Vector3(0.0, 1.24, -1.32),
+    preSitPos: new THREE.Vector3(0.0, 1.48, 0.22),
+    preSitTarget: new THREE.Vector3(0.0, 1.26, -1.36),
+    seatedPos: new THREE.Vector3(0.0, 1.29, 0.08),
+    seatedTarget: new THREE.Vector3(0.0, 1.26, -1.38),
+  };
+
+  function cubicBezierV3(p0, p1, p2, p3, t) {
+    const u = 1 - t;
+    const tt = t * t, uu = u * u, uuu = uu * u, ttt = tt * t;
+    return new THREE.Vector3(
+      uuu * p0.x + 3 * uu * t * p1.x + 3 * u * tt * p2.x + ttt * p3.x,
+      uuu * p0.y + 3 * uu * t * p1.y + 3 * u * tt * p2.y + ttt * p3.y,
+      uuu * p0.z + 3 * uu * t * p1.z + 3 * u * tt * p2.z + ttt * p3.z
+    );
+  }
+  function easeInOutCubic(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+  function easeOutQuad(t) { return 1 - (1 - t) * (1 - t); }
+
+  const menuEl = document.getElementById("menu-overlay");
+  const topBarEl = document.getElementById("top-bar");
+  const seatedBarEl = document.getElementById("seated-bar");
+  const cmdBarEl = document.getElementById("cmd-bar");
+  const statusPillEl = document.getElementById("status-pill");
+  const btnBackEl = document.getElementById("btn-back");
+  const btnPrevEl = document.getElementById("btn-prev-mon");
+  const btnNextEl = document.getElementById("btn-next-mon");
+
+  function syncHud(mode, monId) {
+    menuEl.classList.toggle("hidden-ui", mode !== "MENU_OVERVIEW");
+    topBarEl.classList.toggle("hidden-ui", mode === "MENU_OVERVIEW" || mode === "WALK_IN" || mode === "STAND_UP");
+    seatedBarEl.classList.toggle("hidden-ui", mode !== "SEATED");
+    cmdBarEl.classList.toggle("hidden-ui", mode !== "FOCUS_MONITOR");
+
+    if (chairMesh) {
+      chairMesh.visible = (mode === "MENU_OVERVIEW" || mode === "STAND_UP");
+    }
+
+    if (mode === "SEATED") {
+      btnBackEl.style.display = "none";
+      btnPrevEl.style.display = "none";
+      btnNextEl.style.display = "none";
+      statusPillEl.innerHTML = `<span class="accent">SEATED</span> · 点击任意显示器或右侧 CRT 上的笔记本推进特写（按 1~9 快捷切换）`;
+    } else if (mode === "FOCUS_MONITOR" && monId !== null) {
+      const m = MONITOR_SPECS[monId];
+      btnBackEl.style.display = "inline-block";
+      btnPrevEl.style.display = "inline-block";
+      btnNextEl.style.display = "inline-block";
+      statusPillEl.innerHTML = `<span class="accent">${m.code}</span> ${m.title} · ${m.subtitle}`;
+    }
+  }
+
+  const camCtrl = (() => {
+    let mode = "MENU_OVERVIEW";
+    let targetMode = "MENU_OVERVIEW";
+    let transActive = false;
+    let transT = 0;
+    let transDur = 1.0;
+
+    const curPos = PRESETS.menuPos.clone();
+    const curTarget = PRESETS.menuTarget.clone();
+    let fromPos = curPos.clone(), fromTarget = curTarget.clone();
+    let toPos = curPos.clone(), toTarget = curTarget.clone();
+    let rawPX = 0, rawPY = 0, smoothPX = 0, smoothPY = 0;
+
+    camera.position.copy(curPos);
+    camera.lookAt(curTarget);
+
+    return {
+      getMode: () => mode,
+      isTransitioning: () => transActive,
+      setPointerNDC(x, y) {
+        rawPX = Math.max(-1, Math.min(1, x));
+        rawPY = Math.max(-1, Math.min(1, y));
+      },
+      walkInAndSit() {
+        if (mode === "SEATED" || mode === "WALK_IN") return;
+        playUiBeep(520, 0.08);
+        focusedMonitorId = null;
+        mode = "WALK_IN";
+        targetMode = "SEATED";
+        fromPos = curPos.clone();
+        fromTarget = curTarget.clone();
+        toPos = PRESETS.seatedPos.clone();
+        toTarget = PRESETS.seatedTarget.clone();
+        transT = 0; transDur = 2.15; transActive = true;
+        syncHud(mode, null);
+        redrawAllMonitors();
+      },
+      standUpToMenu() {
+        if (mode === "MENU_OVERVIEW" || mode === "STAND_UP") return;
+        playUiBeep(420, 0.07);
+        focusedMonitorId = null;
+        mode = "STAND_UP";
+        targetMode = "MENU_OVERVIEW";
+        fromPos = curPos.clone();
+        fromTarget = curTarget.clone();
+        toPos = PRESETS.menuPos.clone();
+        toTarget = PRESETS.menuTarget.clone();
+        transT = 0; transDur = 1.35; transActive = true;
+        syncHud(mode, null);
+        redrawAllMonitors();
+      },
+      focusMonitor(spec) {
+        playUiBeep(660, 0.06);
+        const mesh = monitorMeshes[spec.id];
+        const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(mesh.quaternion).normalize();
+        const center = mesh.position.clone();
+        const destPos = center.clone().addScaledVector(normal, spec.isLaptop ? 0.49 : 0.60);
+
+        focusedMonitorId = spec.id;
+        hoveredMonitorId = null;
+        mode = "FOCUS_MONITOR";
+        targetMode = "FOCUS_MONITOR";
+        fromPos = curPos.clone();
+        fromTarget = curTarget.clone();
+        toPos = destPos;
+        toTarget = center;
+        transT = 0; transDur = 0.6; transActive = true;
+        syncHud(mode, spec.id);
+        redrawAllMonitors();
+      },
+      unfocusToSeated() {
+        if (mode === "SEATED" && !transActive) return;
+        playUiBeep(480, 0.06);
+        focusedMonitorId = null;
+        mode = "SEATED";
+        targetMode = "SEATED";
+        fromPos = curPos.clone();
+        fromTarget = curTarget.clone();
+        toPos = PRESETS.seatedPos.clone();
+        toTarget = PRESETS.seatedTarget.clone();
+        transT = 0; transDur = 0.56; transActive = true;
+        syncHud(mode, null);
+        redrawAllMonitors();
+      },
+      update(dt) {
+        const k = Math.min(1, dt * 6.5);
+        smoothPX += (rawPX - smoothPX) * k;
+        smoothPY += (rawPY - smoothPY) * k;
+
+        if (transActive) {
+          transT += dt;
+          const r = Math.min(1, transT / transDur);
+          if (mode === "WALK_IN") {
+            const c = easeInOutCubic(r);
+            curPos.copy(cubicBezierV3(fromPos, PRESETS.walkMidPos, PRESETS.preSitPos, toPos, c));
+            curTarget.copy(cubicBezierV3(fromTarget, PRESETS.walkMidTarget, PRESETS.preSitTarget, toTarget, easeOutQuad(r)));
+            const walkW = r < 0.72 ? Math.sin((r / 0.72) * Math.PI) : 0;
+            curPos.y += Math.abs(Math.sin(r * Math.PI * 3.0)) * 0.048 * walkW;
+            curPos.x += Math.sin(r * Math.PI * 3.0) * 0.024 * walkW;
+          } else if (mode === "STAND_UP") {
+            const c = easeInOutCubic(r);
+            curPos.copy(cubicBezierV3(fromPos, PRESETS.preSitPos, PRESETS.walkMidPos, toPos, c));
+            curTarget.lerpVectors(fromTarget, toTarget, c);
+          } else {
+            const c = easeInOutCubic(r);
+            curPos.lerpVectors(fromPos, toPos, c);
+            curTarget.lerpVectors(fromTarget, toTarget, c);
+          }
+          if (r >= 1) {
+            transActive = false;
+            mode = targetMode;
+            curPos.copy(toPos);
+            curTarget.copy(toTarget);
+            syncHud(mode, focusedMonitorId);
+          }
+        } else if (mode === "MENU_OVERVIEW") {
+          curPos.set(
+            PRESETS.menuPos.x + Math.sin(ambientClock * 0.42) * 0.08 + smoothPX * 0.14,
+            PRESETS.menuPos.y + Math.sin(ambientClock * 0.65) * 0.03 + smoothPY * 0.07,
+            PRESETS.menuPos.z
+          );
+          curTarget.set(
+            PRESETS.menuTarget.x + smoothPX * 0.12,
+            PRESETS.menuTarget.y + smoothPY * 0.08,
+            PRESETS.menuTarget.z
+          );
+        } else if (mode === "SEATED") {
+          // 鼠标移向屏幕边缘时平滑横向位移，完整呈现最外侧 M-01/M-05 与 M-04/M-08
+          const edgeSign = Math.sign(smoothPX);
+          const edgeMag = Math.abs(smoothPX);
+          const edgeBoost = edgeSign * Math.pow(edgeMag, 1.18);
+          curPos.set(
+            PRESETS.seatedPos.x + edgeBoost * 0.56,
+            PRESETS.seatedPos.y + Math.sin(ambientClock * 1.1) * 0.008 + smoothPY * 0.09,
+            PRESETS.seatedPos.z + edgeMag * 0.14
+          );
+          curTarget.set(
+            PRESETS.seatedTarget.x + edgeBoost * 0.82,
+            PRESETS.seatedTarget.y + smoothPY * 0.18,
+            PRESETS.seatedTarget.z
+          );
+        } else if (mode === "FOCUS_MONITOR") {
+          curPos.set(toPos.x + smoothPX * 0.012, toPos.y + smoothPY * 0.008, toPos.z);
+          curTarget.set(toTarget.x + smoothPX * 0.006, toTarget.y + smoothPY * 0.005, toTarget.z);
+        }
+
+        camera.position.copy(curPos);
+        camera.lookAt(curTarget);
+      },
+    };
+  })();
+
+  // =========================================================================
+  // 9. 绑定按钮、射线拾取与物理键盘输入
+  // =========================================================================
+  const dustPoints = buildRoom();
+
+  // 生成坐姿底部 8 屏快捷按钮
+  for (const m of MONITOR_SPECS) {
+    const b = document.createElement("button");
+    b.className = "sketch-btn";
+    b.textContent = m.code;
+    b.style.borderColor = m.accent;
+    b.addEventListener("click", () => camCtrl.focusMonitor(m));
+    seatedBarEl.appendChild(b);
+  }
+
+  document.getElementById("btn-start").addEventListener("click", () => camCtrl.walkInAndSit());
+  document.getElementById("btn-menu").addEventListener("click", () => camCtrl.standUpToMenu());
+  btnBackEl.addEventListener("click", () => camCtrl.unfocusToSeated());
+  btnPrevEl.addEventListener("click", () => {
+    const cur = focusedMonitorId ?? 0;
+    camCtrl.focusMonitor(MONITOR_SPECS[(cur + MONITOR_SPECS.length - 1) % MONITOR_SPECS.length]);
+  });
+  btnNextEl.addEventListener("click", () => {
+    const cur = focusedMonitorId ?? 0;
+    camCtrl.focusMonitor(MONITOR_SPECS[(cur + 1) % MONITOR_SPECS.length]);
+  });
+
+  const cmdInputEl = document.getElementById("cmd-input");
+  document.getElementById("btn-cmd-send").addEventListener("click", () => {
+    keyboardCtrl.flash("ENTER");
+    executeCommand(cmdInputEl.value);
+  });
+  cmdInputEl.addEventListener("input", () => {
+    inputBuffer = cmdInputEl.value;
+    redrawAllMonitors();
+  });
+  cmdInputEl.addEventListener("keydown", (e) => {
+    keyboardCtrl.flash(e.key);
+    playKeyClick();
+    if (e.key === "Enter") {
+      e.preventDefault();
+      executeCommand(cmdInputEl.value);
+    } else if (e.key === "Escape") {
+      cmdInputEl.blur();
+      camCtrl.unfocusToSeated();
+    }
+  });
+
+  function toggleMute() {
+    soundMuted = !soundMuted;
+    const text = `音效: ${soundMuted ? "关" : "开"}`;
+    document.getElementById("mute-btn").textContent = text;
+    document.getElementById("btn-sound-top").textContent = text;
+  }
+  document.getElementById("mute-btn").addEventListener("click", toggleMute);
+  document.getElementById("btn-sound-top").addEventListener("click", toggleMute);
+
+  // Three.js 射线拾取器
+  const raycaster = new THREE.Raycaster();
+  const pointerVec = new THREE.Vector2();
+
+  function getPointerNDC(clientX, clientY) {
+    const rect = canvasEl.getBoundingClientRect();
+    const x = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+    const y = -(((clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1);
+    return { x, y };
+  }
+
+  let downXY = null;
+
+  canvasEl.addEventListener("pointermove", (e) => {
+    const { x, y } = getPointerNDC(e.clientX, e.clientY);
+    camCtrl.setPointerNDC(x, y);
+
+    if (camCtrl.getMode() === "SEATED" && !camCtrl.isTransitioning()) {
+      pointerVec.set(x, y);
+      raycaster.setFromCamera(pointerVec, camera);
+      const hits = raycaster.intersectObjects(monitorMeshes, false);
+      const nextHover = hits.length > 0 ? hits[0].object.userData.monitorId : null;
+      if (nextHover !== hoveredMonitorId) {
+        hoveredMonitorId = nextHover;
+        canvasEl.style.cursor = nextHover !== null ? "pointer" : "default";
+        redrawAllMonitors();
+      }
+    } else if (camCtrl.getMode() === "FOCUS_MONITOR") {
+      canvasEl.style.cursor = "pointer";
+    } else {
+      canvasEl.style.cursor = "default";
+    }
+  });
+
+  canvasEl.addEventListener("pointerdown", (e) => {
+    downXY = { x: e.clientX, y: e.clientY };
+    const { x, y } = getPointerNDC(e.clientX, e.clientY);
+    camCtrl.setPointerNDC(x, y);
+  });
+
+  canvasEl.addEventListener("pointerup", (e) => {
+    if (!downXY || camCtrl.isTransitioning()) return;
+    const moved = Math.hypot(e.clientX - downXY.x, e.clientY - downXY.y);
+    downXY = null;
+    if (moved > 10) return;
+
+    const { x, y } = getPointerNDC(e.clientX, e.clientY);
+    pointerVec.set(x, y);
+    raycaster.setFromCamera(pointerVec, camera);
+    const hits = raycaster.intersectObjects(monitorMeshes, false);
+
+    if (camCtrl.getMode() === "SEATED") {
+      if (hits.length > 0) {
+        const id = hits[0].object.userData.monitorId;
+        camCtrl.focusMonitor(MONITOR_SPECS[id]);
+      }
+    } else if (camCtrl.getMode() === "FOCUS_MONITOR") {
+      if (hits.length > 0) {
+        const hit = hits[0];
+        const id = hit.object.userData.monitorId;
+        if (id === focusedMonitorId && hit.uv) {
+          monitorRuntimes[id].clickUV(hit.uv.x, hit.uv.y);
+        } else {
+          camCtrl.focusMonitor(MONITOR_SPECS[id]);
+        }
+      } else {
+        camCtrl.unfocusToSeated();
+      }
+    }
+  });
+
+  // 全局键盘事件（即使未聚焦输入框也能直接打字执行指令 + 桌面 1~8 切屏 + 点亮 3D 键盘）
+  window.addEventListener("keydown", (e) => {
+    if (document.activeElement === cmdInputEl) return;
+    keyboardCtrl.flash(e.key);
+    playKeyClick();
+
+    if (e.key === "Escape") {
+      if (camCtrl.getMode() === "FOCUS_MONITOR") camCtrl.unfocusToSeated();
+      else if (camCtrl.getMode() === "SEATED") camCtrl.standUpToMenu();
+      return;
+    }
+
+    if (camCtrl.getMode() === "SEATED") {
+      const n = parseInt(e.key, 10);
+      if (!isNaN(n) && n >= 1 && n <= 9) {
+        camCtrl.focusMonitor(MONITOR_SPECS[n - 1]);
+      }
+      return;
+    }
+
+    if (camCtrl.getMode() === "FOCUS_MONITOR") {
+      if (e.key === "Tab") {
+        e.preventDefault();
+        const cur = focusedMonitorId ?? 0;
+        camCtrl.focusMonitor(MONITOR_SPECS[(cur + 1) % MONITOR_SPECS.length]);
+      } else if (e.key === "Enter") {
+        executeCommand();
+      } else if (e.key === "Backspace") {
+        inputBuffer = inputBuffer.slice(0, -1);
+        cmdInputEl.value = inputBuffer;
+        redrawAllMonitors();
+      } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        inputBuffer = (inputBuffer + e.key).slice(0, 48);
+        cmdInputEl.value = inputBuffer;
+        redrawAllMonitors();
+      }
+    }
+  });
+
+  // =========================================================================
+  // 10. 响应式画布尺寸与主渲染循环
+  // =========================================================================
+  function resize() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    camera.aspect = w / Math.max(1, h);
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h, false);
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  // 预生成 4 张粗颗粒胶片/抖动噪点贴图，低频轮播营造恶魔轮盘式低分辨率噪点感（不糊屏幕文字）
+  const noiseOverlayEl = document.getElementById("noise-overlay");
+  const noiseFrames = [];
+  for (let f = 0; f < 4; f++) {
+    const nc = document.createElement("canvas");
+    nc.width = 128; nc.height = 128;
+    const nctx = nc.getContext("2d");
+    const img = nctx.createImageData(128, 128);
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const v = Math.random() < 0.5 ? 24 + Math.random() * 48 : 175 + Math.random() * 65;
+      d[i] = v;
+      d[i + 1] = Math.min(255, v * 1.03);
+      d[i + 2] = v * 0.92;
+      d[i + 3] = 195;
+    }
+    nctx.putImageData(img, 0, 0);
+    noiseFrames.push(`url(${nc.toDataURL("image/png")})`);
+  }
+  let noiseIdx = 0;
+  let noiseAcc = 0;
+  if (noiseOverlayEl) noiseOverlayEl.style.backgroundImage = noiseFrames[0];
+
+  let lastTime = performance.now();
+  let blinkAcc = 0;
+
+  function animate(now) {
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    ambientClock += dt;
+    blinkAcc += dt;
+
+    camCtrl.update(dt);
+    keyboardCtrl.update(dt);
+
+    // 机箱与路由服务器机柜 LED 异步闪烁
+    if (pcLedMesh) {
+      pcLedMesh.material.opacity = Math.sin(ambientClock * 3.8) > -0.2 ? 0.95 : 0.2;
+    }
+    const speedMul = rackOverdrive ? 2.6 : 1.0;
+    for (let i = 0; i < rackLedMeshes.length; i++) {
+      const ld = rackLedMeshes[i];
+      if (ld.alwaysDim) {
+        ld.mesh.material.opacity = 0.22 + 0.14 * Math.sin(ambientClock * 1.4 + ld.phase);
+      } else {
+        const pulse = Math.sin(ambientClock * ld.speed * speedMul + ld.phase);
+        ld.mesh.material.opacity = pulse > 0.15 ? 0.92 : 0.14;
+      }
+    }
+    // 液冷储液罐微光气泡缓慢上升
+    const pumpSpeed = coolingPumpFast ? 0.24 : 0.085;
+    for (let i = 0; i < coolantBubbleMeshes.length; i++) {
+      const b = coolantBubbleMeshes[i];
+      const frac = ((ambientClock * pumpSpeed + b.phase) % 1 + 1) % 1;
+      b.mesh.position.y = b.baseY + frac * b.spanY;
+      b.mesh.material.opacity = Math.sin(frac * Math.PI) * 0.65;
+    }
+    // 右侧大屁股 CRT 微弱扫描线雪花刷新
+    if (crtStaticCtx && crtStaticTex) {
+      crtStaticCtx.clearRect(0, 0, 160, 116);
+      if (crtStaticOn) {
+        crtStaticCtx.fillStyle = "rgba(18, 28, 36, 0.72)";
+        crtStaticCtx.fillRect(0, 0, 160, 116);
+        const scanY = (ambientClock * 38) % 116;
+        crtStaticCtx.fillStyle = "rgba(130, 218, 236, 0.16)";
+        crtStaticCtx.fillRect(0, scanY, 160, 14);
+        crtStaticCtx.fillStyle = "rgba(180, 226, 238, 0.22)";
+        for (let k = 0; k < 28; k++) {
+          crtStaticCtx.fillRect(Math.random() * 156, Math.random() * 112, 3, 1.5);
+        }
+        crtStaticCtx.fillStyle = "rgba(130, 215, 232, 0.45)";
+        crtStaticCtx.font = "9px monospace";
+        crtStaticCtx.fillText("CH-03 // AUX", 8, 16);
+      }
+      crtStaticTex.needsUpdate = true;
+    }
+    // 微尘缓慢漂浮
+    dustPoints.rotation.y = Math.sin(ambientClock * 0.12) * 0.08;
+    dustPoints.position.y = Math.sin(ambientClock * 0.45) * 0.03;
+
+    // CRT 轻微呼吸闪烁
+    if (flickerEnabled) {
+      for (let i = 0; i < monitorRuntimes.length; i++) {
+        monitorRuntimes[i].mesh.material.opacity = 0.965 + 0.035 * Math.sin(ambientClock * (2.4 + i * 0.37) + i);
+      }
+    } else {
+      for (let i = 0; i < monitorRuntimes.length; i++) {
+        monitorRuntimes[i].mesh.material.opacity = 1.0;
+      }
+    }
+
+    noiseAcc += dt;
+    if (noiseAcc >= 0.11 && noiseOverlayEl) {
+      noiseAcc = 0;
+      noiseIdx = (noiseIdx + 1) % noiseFrames.length;
+      noiseOverlayEl.style.backgroundImage = noiseFrames[noiseIdx];
+    }
+
+    if (blinkAcc >= 0.5) {
+      blinkAcc = 0;
+      cursorBlink = !cursorBlink;
+      monitorRuntimes[0]?.redraw();
+      monitorRuntimes[3]?.redraw();
+      monitorRuntimes[5]?.redraw();
+      monitorRuntimes[8]?.redraw();
+    }
+
+    renderer.render(scene, camera);
+  }
+  requestAnimationFrame(animate);
+};
+</script>
+</body>
+</html>
