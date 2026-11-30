@@ -41,8 +41,14 @@ def verify_archive(archive, source):
 
         if not members:
             raise ValueError(f"Empty project archive: {archive}")
-        prefix = archive.stem + "/"
+        folder = members[0].filename.partition("/")[0]
+        prefix = folder + "/"
         wrapped = all(info.filename.startswith(prefix) for info in members)
+        if folder != archive.stem:
+            # A packaged project can keep its original wrapper after the ZIP is renamed.
+            wrapped = wrapped and any(
+                info.filename == prefix + "project.godot" for info in members
+            )
         for info in members:
             name = info.filename.removeprefix(prefix) if wrapped else info.filename
             path = files.pop(name, None)
