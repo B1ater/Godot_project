@@ -1,0 +1,84 @@
+[gd_scene load_steps=11 format=3]
+
+[ext_resource type="Script" path="res://scripts/scene/Main.gd" id="1_main"]
+[ext_resource type="Script" path="res://scripts/scene/RoomBuilder.gd" id="2_room"]
+[ext_resource type="Script" path="res://scripts/scene/Keyboard3D.gd" id="3_kb"]
+[ext_resource type="Script" path="res://scripts/scene/CameraController.gd" id="4_cam"]
+[ext_resource type="Shader" path="res://shaders/post_crt_grain.gdshader" id="5_post"]
+[ext_resource type="Script" path="res://scripts/scene/MonitorRig.gd" id="6_rig"]
+[ext_resource type="Script" path="res://scripts/ui/HudLayer.gd" id="7_hud"]
+[ext_resource type="Script" path="res://scripts/scene/SaveNotebook3D.gd" id="8_nb"]
+
+[sub_resource type="Environment" id="Environment_dark_atelier"]
+background_mode = 1
+background_color = Color(0.0235294, 0.027451, 0.0235294, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.0823529, 0.0941176, 0.0784314, 1)
+ambient_light_energy = 0.62
+tonemap_mode = 2
+tonemap_exposure = 0.96
+glow_enabled = true
+glow_levels/1 = 0.6
+glow_levels/2 = 0.45
+glow_intensity = 0.28
+glow_strength = 0.65
+glow_bloom = 0.08
+glow_blend_mode = 1
+fog_enabled = true
+fog_mode = 0
+fog_light_color = Color(0.0235294, 0.027451, 0.0235294, 1)
+fog_density = 0.205
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_post"]
+shader = ExtResource("5_post")
+shader_parameter/scanline_strength = 0.14
+shader_parameter/scanline_period_px = 3.0
+shader_parameter/vignette_strength = 0.84
+shader_parameter/vignette_softness = 0.52
+shader_parameter/grain_strength = 0.17
+shader_parameter/grain_pixel_size = 2.0
+shader_parameter/grain_fps = 9.0
+shader_parameter/bright_text_protection = 0.78
+shader_parameter/bayer_dither_strength = 0.012
+shader_parameter/glitch_pulse = 0.0
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_main")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_dark_atelier")
+
+[node name="RoomBuilder" type="Node3D" parent="."]
+script = ExtResource("2_room")
+
+[node name="Keyboard3D" type="Node3D" parent="."]
+script = ExtResource("3_kb")
+
+[node name="SaveNotebook3D" type="Node3D" parent="."]
+script = ExtResource("8_nb")
+
+[node name="MonitorRig" type="Node3D" parent="."]
+script = ExtResource("6_rig")
+
+[node name="Camera3D" type="Camera3D" parent="."]
+current = true
+fov = 45.0
+near = 0.05
+far = 30.0
+script = ExtResource("4_cam")
+
+[node name="PostProcessLayer" type="CanvasLayer" parent="."]
+layer = 10
+
+[node name="PostProcessRect" type="ColorRect" parent="PostProcessLayer"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+material = SubResource("ShaderMaterial_post")
+
+[node name="HudLayer" type="CanvasLayer" parent="."]
+layer = 12
+script = ExtResource("7_hud")
