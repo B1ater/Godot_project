@@ -10,6 +10,8 @@
 
 包名中的 `v5` 是工程原有的版本号，对应仓库的首个发布版 `v1`。
 
+每个工程版本使用唯一的 ZIP 名称，大小写差异视为同名。PR 若覆盖、改名或删除已有 ZIP，或者新增重名版本，合并检查会拦截。
+
 ## 只读 HTML
 
 [查阅 HTML 源码](https://github.com/B1ater/Godot_project/blob/reference/dark_atelier_dora_ssr.html) · [下载 HTML](https://github.com/B1ater/Godot_project/releases/download/v1/dark_atelier_dora_ssr.html)

@@ -2,11 +2,21 @@
 
 from pathlib import Path
 from stat import S_IFDIR, S_IFREG, S_IFMT
+from unicodedata import normalize
 from zipfile import ZipFile
 
 
 PROJECT = Path("VILGIL_godot_4.7.2")
 CHUNK = 1024 * 1024
+
+
+def check_unique_versions(archives):
+    names = {}
+    for archive in archives:
+        key = normalize("NFC", archive.stem.casefold())
+        if key in names:
+            raise ValueError(f"Duplicate version name: {names[key]!r} and {archive.name!r}")
+        names[key] = archive.name
 
 
 def verify_archive(archive, source):
@@ -58,6 +68,7 @@ def main():
     directories = list(sources.iterdir())
     if not archives or any(p.is_symlink() or not p.is_file() for p in archives):
         raise ValueError(f"Expected regular ZIP files in {PROJECT}")
+    check_unique_versions(archives)
     if any(p.is_symlink() or not p.is_dir() for p in directories):
         raise ValueError(f"Expected version directories in {sources}")
     if sorted(p.stem for p in archives) != sorted(p.name for p in directories):
