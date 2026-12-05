@@ -1,4 +1,63 @@
-# Godot_project
+<a href="https://2026gamejam.osgame.org/"><img src="https://atompie.osgame.org/api/v1/promotions/9/revisions/14/image?file_id=2963" alt="2026 开源游戏开发大赛" width="100%" /></a>
+
+# Vigil
+
+![Godot 4.7.2](https://img.shields.io/badge/Godot-4.7.2-478CBF?style=for-the-badge)
+[![代码许可 MIT](https://img.shields.io/badge/License-MIT-527A35?style=for-the-badge)](LICENSE)
+[![原创资产 CC BY 4.0](https://img.shields.io/badge/Assets-CC%20BY%204.0-647B36?style=for-the-badge)](LICENSES/CC-BY-4.0.txt)
+
+## 游戏介绍
+
+你在一间地下设施的主控室值夜班。通过八块桌面终端和一台笔记本查看监控、雷达及值班任务，远程操纵巡检机器人修复设施，并从日记、终端和通话中拼出不断重演的夜班故事。场景采用 2.5D 纸片布景，操作发生在实时渲染的 3D 屏幕中。
+
+## 操作说明
+
+1. **Windows 10 / 11 x64**。下载 [Vigil-Windows-x64.zip](https://github.com/B1ater/Godot_project/releases/download/v3/Vigil-Windows-x64.zip)，完整解压后双击 `Vigil.exe`。请将同目录的游戏数据及配套文件一起保留。
+2. **正常退出**。在桌前按 `Esc` 返回主菜单，选择「退出游戏」。也可以关闭游戏窗口。
+3. **从源码启动**。使用 Godot 4.7.2 标准版导入 [参赛工程的 project.godot](./VILGIL_godot_4.7.2/source/vigil_godot_4.7.2_v0.3.4_submission/project.godot)，等待资源导入后按 `F5`。工程附有 `Windows Desktop` 导出预设，使用 Godot 对应版本的 Windows x64 发布模板即可导出。
+
+| 操作 | 按键或鼠标 |
+| --- | --- |
+| 开始值班 | 点击「继续游戏」或按 `Enter` / `Space` |
+| 环顾、查看与操作屏内按钮 | 移动鼠标，左键点击 |
+| 切换屏幕、回桌前 | `1`–`9` 聚焦屏幕，`0` 回桌前，`Tab` 轮切屏幕 |
+| 放大与返回 | 鼠标滚轮缩放，右键或 `Esc` 退回上一级视角 |
+| 终端操作 | 输入指令后按 `Enter`，`↑` / `↓` 浏览命令历史，`F4` 切换输入与数字导航 |
+| 任务清单与小车跟随 | `F2` 打开工作清单，`F3` 在可用的监控上跟随小车 |
+| 控制小车与交互 | 在小车所在监控用 `WASD` 移动，靠近互动项按 `E` 或按画面提示点击 |
+| 维修与管道 | 左键接线，校准环节按 `Space`。加固与管道入口同时可用时，`Shift+E` 进入管道 |
+| 文档、日记与通话 | 在对应窗口点击、输入或滚动，日记本用于手动存档 |
+
+详细控制和测试流程见[工程说明](./VILGIL_godot_4.7.2/source/vigil_godot_4.7.2_v0.3.4_submission/README.md)。
+
+## 开源协议
+
+| 范围 | 许可 | 署名 |
+| --- | --- | --- |
+| Vigil 0.3.4 参赛工程中团队有权授权的代码与工程配置 | [MIT](LICENSE) | Vigil 项目贡献者 |
+| Vigil 0.3.4 参赛工程中团队有权授权的原创美术、文字和音效，包括参赛版合成键音 | [CC BY 4.0](LICENSES/CC-BY-4.0.txt) | Vigil 项目团队。复用时注明项目来源、许可和改动情况 |
+
+## 第三方素材与组件
+
+| 素材或组件 | 作者与来源 | 许可 | 用途 |
+| --- | --- | --- | --- |
+| Godot Engine 4.7.2 运行时 | [Godot Engine 及其贡献者](https://godotengine.org/license/) | [MIT](LICENSES/Godot-MIT.txt) 与[依赖声明](LICENSES/Godot-third-party.txt) | 场景、GDScript、渲染和输入音频 |
+| DejaVu Sans Mono Bold 2.37 | [Bitstream、DejaVu 团队](https://github.com/dejavu-fonts/dejavu-fonts/tree/version_2_37) | [Bitstream Vera Fonts Copyright 与 DejaVu 声明](LICENSES/DejaVu-Sans-Mono.txt) | 终端等宽字形 |
+| Droid Sans Fallback 1.00c | Google、Ascender Corporation、Steve Matteson | [Apache-2.0 和字体署名](LICENSES/Droid-Sans-Fallback-Apache-2.0.txt) | 中文字形回退 |
+| Open Sans 等引擎内置字体 | [Godot 原始依赖声明](LICENSES/Godot-third-party.txt) | [Open Sans 的 SIL OFL 1.1](LICENSES/OFL-1.1-Open-Sans.txt)，其余见依赖声明 | 引擎默认与回退字形 |
+
+本版沿用 Dark Atelier HTML 原型的场景构想和 Vigil 前序工程，开发记录中的 HTML 至 Godot 移植始于 2026 年 11 月 29 日。按参赛工程单独引入的图像、音频和字体文件计，当前核对到的第三方素材为 2 个字体文件，占 109 个文件的约 **1.8%**。Godot 及其内置资源在上表列出。
+
+早期工程的四段键盘音效取样自 [dazidazi.com](https://dazidazi.com/)。该来源的再分发许可尚未核实，本版四个对应文件使用程序合成的原创键音。
+
+## AIGC 声明
+
+| 工具 | 使用内容 | 人工修改与核对 |
+| --- | --- | --- |
+| Google Gemini | 分析 HTML 原型并协助移植，起草和调试 GDScript、界面交互、场景及剧情演出，生成部分分镜和游戏贴图候选，协助整理开发日志 | 开发者确定玩法、交互及画面方向，对图像和分镜逐轮选用、修改或弃用，通过编辑器运行和反馈修正问题 |
+| OpenAI Codex | 本次参赛版本的仓库整理、说明撰写、授权文件归档、原创键音合成、Windows 导出和校验 | 按开发者提供的工程、素材来源和授权方向制作，在 Godot 4.7.2 中核对回归测试和打包结果 |
+
+[Gemini 开发过程记录](https://share.gemini.google/r0Mn0inEtEsC)
 
 ## Godot 项目
 
@@ -8,6 +67,7 @@
 | --- | --- | --- |
 | [v1](https://github.com/B1ater/Godot_project/releases/tag/v1) | [vigil_godot_4.7.2_v5.zip](https://github.com/B1ater/Godot_project/releases/download/v1/vigil_godot_4.7.2_v5.zip) | [source/vigil_godot_4.7.2_v5/](./VILGIL_godot_4.7.2/source/vigil_godot_4.7.2_v5/) |
 | [v2](https://github.com/B1ater/Godot_project/releases/tag/v2) | [`vigil_godot_4.7.2_v14_clean.zip`](https://github.com/B1ater/Godot_project/releases/download/v2/vigil_godot_4.7.2_v14_clean.zip) | [`source/vigil_godot_4.7.2_v14_clean/`](./VILGIL_godot_4.7.2/source/vigil_godot_4.7.2_v14_clean/) |
+| [v3](https://github.com/B1ater/Godot_project/releases/tag/v3) | [Vigil 0.3.4 参赛工程 ZIP](https://raw.githubusercontent.com/B1ater/Godot_project/v3/VILGIL_godot_4.7.2/vigil_godot_4.7.2_v0.3.4_submission.zip) | [参赛工程源码](./VILGIL_godot_4.7.2/source/vigil_godot_4.7.2_v0.3.4_submission/) |
 
 包名中的 `v5` 是工程原有的版本号，对应仓库的首个发布版 `v1`。
 
@@ -46,7 +106,7 @@
 **增加了什么：** 在 M-05 桌面右上角新增常态隐藏、靠近滑出的工作清单（离开收回，支持固定）；新增第 1/2 天独立的「完成设备的自检」任务及 M-06 `check` 指令（已写入备忘录说明），完成后自动打绿勾；第 1 天完成后滑出「打卡下班」，点击播放全屏 `1 ▶▶ 2 ▶▶ ...` 像素时间轴过场动画并回到主菜单重置登录；游戏内时间改为与电脑系统时间同步，第 2 天日期由 `2048.11.29` 切为 `2048.11.30`，且第 2 天完成清单暂不弹出打卡下班按钮。
 
 **文件名：** `vigil_godot_4.7.2_v14_clean.zip`\
-**第几版:** 第 8 版（当前最新）\
+**第几版:** 第 8 版\
 **增加了什么：** 这次修改增加了一些东西如下：
 
 工作清单与天数过场：在 M-05 桌面右上角新增常态隐藏、靠近滑出的工作清单（支持固定），游戏时间改为与电脑系统时间同步；第 1 天清单包含「完成设备的自检（新增 check 指令）」「用指令启动小车」「控制小车修复门禁电源」「前往 CAM-04 房间修复控电柜螺丝」「给小车关机」共 5 项，全部完成后滑出「打卡下班」并播放全屏对称时间轴（... ▶▶▶ 1 ▶▶▶ 2 ▶▶▶ ...）过场动画回到主菜单重置登录，日期从 2048.11.29 切换为 2048.11.30。
